@@ -1,4 +1,4 @@
-# Totteco
+# Totteco — NAS向けダウンロードマネージャー
 <img width="1040" height="844" alt="image" src="https://github.com/user-attachments/assets/4df5d4a9-4d51-4c98-bd35-2afd9d269730" />
 
 
