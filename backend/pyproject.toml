@@ -1,0 +1,17 @@
+[project]
+name = "yt-dl-backend"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy>=2.0.36",
+    "pydantic-settings>=2.6.0",
+    "python-multipart>=0.0.12",
+    "aiosqlite>=0.20.0",
+    "httpx>=0.28.0",
+]
+
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"

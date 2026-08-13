@@ -1,0 +1,83 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class DownloadCreate(BaseModel):
+    url: str = Field(..., min_length=1)
+    format: str = Field(default="bv*[height<=1080]+ba/b")
+    format_label: str | None = None
+    live_from_start: bool = False
+    output_path: str | None = None
+    title: str | None = None
+    thumbnail: str | None = None
+
+
+class DownloadResponse(BaseModel):
+    id: int
+    url: str
+    title: str | None
+    thumbnail: str | None
+    status: str
+    progress: float
+    downloaded_bytes: int
+    total_bytes: int | None
+    speed: float
+    eta: int | None
+    format: str
+    format_label: str | None
+    live_from_start: bool
+    filename: str | None
+    filepath: str | None
+    output_path: str
+    error_message: str | None
+    retry_count: int
+    created_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+class MetadataRequest(BaseModel):
+    url: str = Field(..., min_length=1)
+
+
+class MetadataResponse(BaseModel):
+    title: str | None
+    thumbnail: str | None
+    duration: int | None = None
+
+
+class FormatOption(BaseModel):
+    format_id: str
+    label: str
+    ytdlp_format: str
+    category: str
+
+
+class PreviewRequest(BaseModel):
+    url: str = Field(..., min_length=1)
+
+
+class PreviewResponse(BaseModel):
+    title: str | None
+    thumbnail: str | None
+    duration: int | None = None
+    is_live: bool = False
+    live_status: str | None = None
+    presets: list[FormatOption]
+    formats: list[FormatOption]
+
+
+class SettingsResponse(BaseModel):
+    max_concurrent_jobs: int
+    fragment_concurrency: int
+    default_output_path: str
+    allowed_output_paths: list[str]
+
+
+class SettingsUpdate(BaseModel):
+    max_concurrent_jobs: int | None = Field(default=None, ge=1, le=10)
+    fragment_concurrency: int | None = Field(default=None, ge=1, le=16)
+    default_output_path: str | None = None

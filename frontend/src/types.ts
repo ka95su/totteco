@@ -1,0 +1,61 @@
+export interface Download {
+  id: number
+  url: string
+  title: string | null
+  thumbnail: string | null
+  status: string
+  progress: number
+  downloaded_bytes: number
+  total_bytes: number | null
+  speed: number
+  eta: number | null
+  format: string
+  format_label: string | null
+  live_from_start: boolean
+  filename: string | null
+  filepath: string | null
+  output_path: string
+  error_message: string | null
+  retry_count: number
+  created_at: string
+  started_at: string | null
+  completed_at: string | null
+}
+
+export interface AppSettings {
+  max_concurrent_jobs: number
+  fragment_concurrency: number
+  default_output_path: string
+  allowed_output_paths: string[]
+}
+
+export interface FormatOption {
+  format_id: string
+  label: string
+  ytdlp_format: string
+  category: string
+}
+
+export interface PreviewResponse {
+  title: string | null
+  thumbnail: string | null
+  duration: number | null
+  is_live: boolean
+  live_status: string | null
+  presets: FormatOption[]
+  formats: FormatOption[]
+}
+
+export interface Metadata {
+  title: string | null
+  thumbnail: string | null
+  duration: number | null
+}
+
+export interface LogEntry {
+  ts: string
+  level: string
+  source: string
+  message: string
+  job_id?: number | null
+}

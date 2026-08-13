@@ -1,0 +1,426 @@
+import asyncio
+import json
+import os
+import re
+import signal
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.db.models import Download
+from app.db.session import SessionLocal
+
+PRESETS = [
+    {
+        "format_id": "preset_1080",
+        "label": "1080p以下 最高画質（推奨）",
+        "ytdlp_format": "bv*[height<=1080]+ba/b",
+        "category": "preset",
+    },
+    {
+        "format_id": "preset_720",
+        "label": "720p以下 最高画質",
+        "ytdlp_format": "bv*[height<=720]+ba/b",
+        "category": "preset",
+    },
+    {
+        "format_id": "preset_best",
+        "label": "最高画質（制限なし）",
+        "ytdlp_format": "bv*+ba/b",
+        "category": "preset",
+    },
+    {
+        "format_id": "preset_combined",
+        "label": "一体型ベスト",
+        "ytdlp_format": "b",
+        "category": "preset",
+    },
+    {
+        "format_id": "preset_audio_mp3",
+        "label": "音声のみ MP3",
+        "ytdlp_format": "audio_mp3",
+        "category": "preset",
+    },
+]
+
+LEGACY_FORMAT_MAP = {
+    "best": "bv*[height<=1080]+ba/b",
+    "mp4": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+    "mp3": "audio_mp3",
+}
+
+
+@dataclass
+class ProgressUpdate:
+    progress: float
+    downloaded_bytes: int
+    total_bytes: int | None
+    speed: float
+    eta: int | None
+    filename: str | None = None
+
+
+def normalize_format(fmt: str) -> str:
+    return LEGACY_FORMAT_MAP.get(fmt, fmt)
+
+
+def _format_bytes(size: int | float | None) -> str:
+    if not size:
+        return ""
+    size = int(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.1f}{unit}" if unit != "B" else f"{size}B"
+        size /= 1024
+    return f"{size:.1f}TB"
+
+
+def _resolution_label(fmt: dict) -> str:
+    height = fmt.get("height")
+    width = fmt.get("width")
+    if height:
+        return f"{height}p"
+    if width:
+        return f"{width}w"
+    resolution = fmt.get("resolution")
+    if resolution and resolution != "audio only":
+        return str(resolution)
+    return "audio"
+
+
+def _codec_label(fmt: dict) -> str:
+    parts = []
+    if fmt.get("ext"):
+        parts.append(str(fmt["ext"]))
+    vcodec = fmt.get("vcodec") or "none"
+    if vcodec and vcodec != "none":
+        parts.append(vcodec.split(".")[0][:12])
+    return " ".join(parts) if parts else "unknown"
+
+
+def _format_kind(fmt: dict) -> str:
+    vcodec = fmt.get("vcodec") or "none"
+    acodec = fmt.get("acodec") or "none"
+    has_video = vcodec != "none"
+    has_audio = acodec != "none"
+    if has_video and has_audio:
+        return "combined"
+    if has_video:
+        return "video"
+    if has_audio:
+        return "audio"
+    return "other"
+
+
+def build_format_options(formats: list[dict]) -> tuple[list[dict], list[dict]]:
+    presets = list(PRESETS)
+    detailed: list[dict] = []
+    seen: set[str] = set()
+
+    for fmt in formats:
+        format_id = str(fmt.get("format_id", ""))
+        if not format_id or format_id in seen:
+            continue
+        kind = _format_kind(fmt)
+        if kind == "other":
+            continue
+
+        seen.add(format_id)
+        res = _resolution_label(fmt)
+        codec = _codec_label(fmt)
+        size = _format_bytes(fmt.get("filesize") or fmt.get("filesize_approx"))
+
+        if kind == "combined":
+            note = "映像+音声"
+        elif kind == "video":
+            note = "映像のみ"
+        else:
+            note = "音声のみ"
+
+        label_parts = [f"[{format_id}]", res, codec, note]
+        if size:
+            label_parts.append(size)
+        label = " · ".join(p for p in label_parts if p)
+
+        detailed.append(
+            {
+                "format_id": format_id,
+                "label": label,
+                "ytdlp_format": format_id,
+                "category": kind,
+            }
+        )
+
+    return presets, detailed
+
+
+def build_ytdlp_command(
+    url: str,
+    output_path: str,
+    fmt: str,
+    fragment_concurrency: int,
+    live_from_start: bool = False,
+) -> list[str]:
+    fmt = normalize_format(fmt)
+    output_template = str(Path(output_path) / "%(title)s.%(ext)s")
+    cmd = [
+        "yt-dlp",
+        url,
+        "-o",
+        output_template,
+        "--newline",
+        "--no-colors",
+        "--progress",
+        "--progress-template",
+        "download:download:%(progress._percent_str)s|%(progress._downloaded_bytes_str)s|%(progress._total_bytes_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(filename)s",
+        "--print",
+        "after_move:YTDL_PRINT:filepath:%(filepath)s",
+        "--print",
+        "after_move:YTDL_PRINT:title:%(title)s",
+        "--print",
+        "after_move:YTDL_PRINT:thumbnail:%(thumbnail)s",
+        "-N",
+        str(fragment_concurrency),
+        "--no-keep-fragments",
+        "--abort-on-error",
+    ]
+
+    if fmt == "audio_mp3":
+        cmd.extend(["-x", "--audio-format", "mp3"])
+    elif fmt == "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best":
+        cmd.extend(
+            [
+                "-f",
+                fmt,
+                "--merge-output-format",
+                "mp4",
+            ]
+        )
+    else:
+        cmd.extend(["-f", fmt, "--merge-output-format", "mp4"])
+
+    if live_from_start:
+        cmd.append("--live-from-start")
+
+    return cmd
+
+
+def parse_size(s: str) -> int | None:
+    s = s.strip()
+    if not s or s.lower() in ("na", "n/a", "unknown"):
+        return None
+    match = re.match(r"([\d.]+)\s*([KMGTP]?i?B)", s, re.I)
+    if not match:
+        return None
+    num = float(match.group(1))
+    unit = match.group(2).upper()
+    multipliers = {
+        "B": 1,
+        "KB": 1000,
+        "KIB": 1024,
+        "MB": 1000**2,
+        "MIB": 1024**2,
+        "GB": 1000**3,
+        "GIB": 1024**3,
+    }
+    return int(num * multipliers.get(unit, 1))
+
+
+def parse_speed(s: str) -> float:
+    val = parse_size(s.replace("/s", "").replace("/S", ""))
+    return float(val or 0)
+
+
+def parse_eta(s: str) -> int | None:
+    s = s.strip()
+    if not s or s.lower() in ("na", "n/a", "unknown"):
+        return None
+    parts = s.split(":")
+    try:
+        if len(parts) == 3:
+            h, m, sec = map(int, parts)
+            return h * 3600 + m * 60 + sec
+        if len(parts) == 2:
+            m, sec = map(int, parts)
+            return m * 60 + sec
+        return int(parts[0])
+    except ValueError:
+        return None
+
+
+def _parse_progress_filename(raw: str | None) -> str | None:
+    if not raw or raw.strip().upper() in ("NA", "N/A", "UNKNOWN"):
+        return None
+    return Path(raw.strip()).name
+
+
+def parse_progress_line(line: str) -> ProgressUpdate | None:
+    if line.startswith("download:"):
+        parts = line[len("download:") :].split("|")
+        if len(parts) < 5:
+            return None
+        percent_str = parts[0].strip().replace("%", "")
+        try:
+            progress = float(percent_str)
+        except ValueError:
+            progress = 0.0
+        downloaded = parse_size(parts[1]) or 0
+        total = parse_size(parts[2])
+        speed = parse_speed(parts[3])
+        eta = parse_eta(parts[4])
+        filename = _parse_progress_filename(parts[5] if len(parts) > 5 else None)
+        return ProgressUpdate(
+            progress=progress,
+            downloaded_bytes=downloaded,
+            total_bytes=total,
+            speed=speed,
+            eta=eta,
+            filename=filename,
+        )
+
+    match = re.match(
+        r"\[download\]\s+([\d.]+)%\s+of\s+(\S+)\s+at\s+(\S+)\s+ETA\s+(\S+)",
+        line,
+    )
+    if match:
+        try:
+            progress = float(match.group(1))
+        except ValueError:
+            progress = 0.0
+        total = parse_size(match.group(2))
+        speed = parse_speed(match.group(3))
+        eta = parse_eta(match.group(4))
+        return ProgressUpdate(
+            progress=progress,
+            downloaded_bytes=0,
+            total_bytes=total,
+            speed=speed,
+            eta=eta,
+            filename=None,
+        )
+
+    return None
+
+
+async def _run_ytdlp_json(url: str) -> dict:
+    proc = await asyncio.create_subprocess_exec(
+        "yt-dlp",
+        "-J",
+        "--no-download",
+        "--no-playlist",
+        url,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(stderr.decode() or "Failed to fetch video info")
+    return json.loads(stdout.decode())
+
+
+async def fetch_preview(url: str) -> dict:
+    data = await _run_ytdlp_json(url)
+    formats_raw = data.get("formats") or []
+    presets, detailed = build_format_options(formats_raw)
+
+    is_live = bool(data.get("is_live"))
+    live_status = data.get("live_status")
+
+    return {
+        "title": data.get("title"),
+        "thumbnail": data.get("thumbnail"),
+        "duration": data.get("duration"),
+        "is_live": is_live,
+        "live_status": live_status,
+        "presets": presets,
+        "formats": detailed,
+    }
+
+
+async def fetch_metadata(url: str) -> dict:
+    preview = await fetch_preview(url)
+    return {
+        "title": preview["title"],
+        "thumbnail": preview["thumbnail"],
+        "duration": preview["duration"],
+    }
+
+
+class YtdlpRunner:
+    def __init__(
+        self,
+        on_progress: Callable[[ProgressUpdate], None] | None = None,
+        on_log_line: Callable[[str], None] | None = None,
+        job_id: int | None = None,
+    ):
+        self.process: subprocess.Popen[str] | None = None
+        self.on_progress = on_progress
+        self.on_log_line = on_log_line
+        self.job_id = job_id
+        self.title: str | None = None
+        self.thumbnail: str | None = None
+        self.filepath: str | None = None
+        self._cancelled = False
+
+    def start(self, cmd: list[str]) -> None:
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+        self.process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env=env,
+            preexec_fn=os.setsid if hasattr(os, "setsid") else None,
+        )
+
+    def terminate(self) -> None:
+        self._cancelled = True
+        if self.process and self.process.poll() is None:
+            if hasattr(os, "killpg") and self.process.pid:
+                try:
+                    os.killpg(os.getpgid(self.process.pid), signal.SIGTERM)
+                except ProcessLookupError:
+                    self.process.terminate()
+            else:
+                self.process.terminate()
+
+    def wait_and_collect(self) -> tuple[int, str]:
+        assert self.process is not None
+        output_lines: list[str] = []
+
+        if self.process.stdout:
+            for line in self.process.stdout:
+                line = line.rstrip("\n")
+                output_lines.append(line)
+                if self.on_log_line:
+                    self.on_log_line(line)
+                if self.on_progress:
+                    update = parse_progress_line(line)
+                    if update:
+                        self.on_progress(update)
+                if line.startswith("YTDL_PRINT:filepath:"):
+                    self.filepath = line[len("YTDL_PRINT:filepath:") :].strip()
+                elif line.startswith("YTDL_PRINT:title:"):
+                    self.title = line[len("YTDL_PRINT:title:") :].strip()
+                elif line.startswith("YTDL_PRINT:thumbnail:"):
+                    self.thumbnail = line[len("YTDL_PRINT:thumbnail:") :].strip()
+
+        code = self.process.wait()
+        return code, "\n".join(output_lines)
+
+
+def update_download_in_db(download_id: int, **fields) -> Download | None:
+    db = SessionLocal()
+    try:
+        download = db.get(Download, download_id)
+        if not download:
+            return None
+        for key, value in fields.items():
+            setattr(download, key, value)
+        db.commit()
+        db.refresh(download)
+        return download
+    finally:
+        db.close()
