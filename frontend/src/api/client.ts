@@ -22,9 +22,11 @@ export const api = {
     format: string
     format_label?: string
     live_from_start?: boolean
+    wait_for_live?: boolean
     output_path?: string
     title?: string
     thumbnail?: string
+    release_timestamp?: number | null
   }) => request<Download>('/api/downloads', { method: 'POST', body: JSON.stringify(body) }),
 
   cancelDownload: (id: number) =>

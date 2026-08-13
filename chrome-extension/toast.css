@@ -1,0 +1,93 @@
+#totteco-toast-root {
+  all: initial;
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483646;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+  font-family: "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+.totteco-toast {
+  pointer-events: auto;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.totteco-toast.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.totteco-toast.is-out {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.totteco-toast.success {
+  background: rgba(236, 253, 245, 0.96);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #065f46;
+}
+
+.totteco-toast.error {
+  background: rgba(254, 242, 242, 0.96);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #991b1b;
+}
+
+.totteco-toast__icon {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+}
+
+.totteco-toast__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.totteco-toast__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.totteco-toast__sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .totteco-toast {
+    transition: opacity 80ms linear;
+    transform: none;
+  }
+
+  .totteco-toast.is-in,
+  .totteco-toast.is-out {
+    transform: none;
+  }
+}

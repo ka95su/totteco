@@ -1,130 +1,184 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, type Ref } from 'vue'
 import { api } from '../api/client'
 import type { Download } from '../types'
-
 import { ACTIVE_STATUSES } from '../utils/status'
 
-export function useDownloads() {
-  const downloads = ref<Download[]>([])
-  const loading = ref(true)
-  const error = ref<string | null>(null)
-  const deletedIds = new Set<number>()
-  let eventSource: EventSource | null = null
-  let pollTimer: ReturnType<typeof setInterval> | null = null
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  let refreshSeq = 0
+const downloads: Ref<Download[]> = ref([])
+const loading = ref(true)
+const error = ref<string | null>(null)
+const deletedIds = new Set<number>()
+/** Local upserts not yet confirmed by a list response (prevents create race). */
+const pendingUpserts = new Map<number, number>()
 
-  function hasActiveJobs() {
-    return downloads.value.some((d) => ACTIVE_STATUSES.has(d.status))
-  }
+let eventSource: EventSource | null = null
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let refreshSeq = 0
+let subscriberCount = 0
+let sseStarted = false
 
-  function startPolling() {
-    if (pollTimer) return
-    pollTimer = setInterval(() => {
-      if (hasActiveJobs()) {
-        refresh(false)
-      } else {
-        stopPolling()
-      }
-    }, 5000)
-  }
+function hasActiveJobs() {
+  return downloads.value.some((d) => ACTIVE_STATUSES.has(d.status))
+}
 
-  function stopPolling() {
-    if (pollTimer) {
-      clearInterval(pollTimer)
-      pollTimer = null
+function startPolling() {
+  if (pollTimer) return
+  pollTimer = setInterval(() => {
+    if (hasActiveJobs()) {
+      refresh(false)
+    } else {
+      stopPolling()
     }
-  }
+  }, 5000)
+}
 
-  function clearReconnectTimer() {
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer)
-      reconnectTimer = null
-    }
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
   }
+}
 
-  function removeDownload(id: number) {
-    deletedIds.add(id)
-    downloads.value = downloads.value.filter((d) => d.id !== id)
-    if (!hasActiveJobs()) stopPolling()
+function clearReconnectTimer() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
   }
+}
 
-  function upsertDownload(job: Download) {
-    if (deletedIds.has(job.id)) return
+function removeDownload(id: number) {
+  deletedIds.add(id)
+  downloads.value = downloads.value.filter((d) => d.id !== id)
+  if (!hasActiveJobs()) stopPolling()
+}
+
+function upsertDownload(job: Download) {
+  if (deletedIds.has(job.id)) return
+  deletedIds.delete(job.id)
+  pendingUpserts.set(job.id, Date.now())
+  const idx = downloads.value.findIndex((d) => d.id === job.id)
+  if (idx >= 0) {
+    downloads.value.splice(idx, 1, job)
+  } else {
+    downloads.value.unshift(job)
+  }
+  if (ACTIVE_STATUSES.has(job.status)) {
+    startPolling()
+  } else if (!hasActiveJobs()) {
+    stopPolling()
+  }
+}
+
+function mergeList(list: Download[]) {
+  const incoming = list.filter((d) => !deletedIds.has(d.id))
+  const incomingIds = new Set(incoming.map((d) => d.id))
+  const now = Date.now()
+
+  // Keep pendingUpserts until TTL expires so a later empty/stale list cannot
+  // wipe a just-created job (empty→first-job race).
+  for (const job of incoming) {
     const idx = downloads.value.findIndex((d) => d.id === job.id)
     if (idx >= 0) {
       downloads.value.splice(idx, 1, job)
     } else {
-      downloads.value.unshift(job)
-    }
-    if (ACTIVE_STATUSES.has(job.status)) {
-      startPolling()
-    } else if (!hasActiveJobs()) {
-      stopPolling()
+      downloads.value.push(job)
     }
   }
 
-  function connectSSE() {
-    clearReconnectTimer()
-    eventSource?.close()
-    eventSource = new EventSource('/api/events')
-    eventSource.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data)
-        if (data.type === 'connected') {
-          refresh(false)
-        } else if (data.type === 'job_updated' && data.job) {
-          upsertDownload(data.job)
-        } else if (data.type === 'job_deleted' && data.id) {
-          removeDownload(data.id)
-        }
-      } catch {
-        // ignore parse errors
-      }
-    }
-    eventSource.onerror = () => {
-      eventSource?.close()
-      eventSource = null
-      if (reconnectTimer) return
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null
-        connectSSE()
-      }, 3000)
-    }
+  for (const [id, pendingAt] of pendingUpserts) {
+    if (now - pendingAt >= 60_000) pendingUpserts.delete(id)
   }
 
-  async function refresh(showLoading = true) {
-    const seq = ++refreshSeq
-    if (showLoading) loading.value = true
-    error.value = null
-    try {
-      const list = await api.listDownloads()
-      if (seq !== refreshSeq) return
-      downloads.value = list.filter((d) => !deletedIds.has(d.id))
-      if (hasActiveJobs()) {
-        startPolling()
-      } else {
-        stopPolling()
-      }
-    } catch (e) {
-      if (seq !== refreshSeq) return
-      error.value = e instanceof Error ? e.message : 'Failed to load downloads'
-    } finally {
-      if (showLoading && seq === refreshSeq) loading.value = false
-    }
-  }
-
-  onMounted(() => {
-    refresh()
-    connectSSE()
+  downloads.value = downloads.value.filter((d) => {
+    if (deletedIds.has(d.id)) return false
+    if (incomingIds.has(d.id)) return true
+    const pendingAt = pendingUpserts.get(d.id)
+    return pendingAt != null && now - pendingAt < 60_000
   })
 
-  onUnmounted(() => {
+  downloads.value.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+
+  if (hasActiveJobs()) {
+    startPolling()
+  } else {
+    stopPolling()
+  }
+}
+
+function connectSSE() {
+  if (sseStarted && eventSource) return
+  clearReconnectTimer()
+  eventSource?.close()
+  sseStarted = true
+  eventSource = new EventSource('/api/events')
+  eventSource.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data)
+      if (data.type === 'connected') {
+        refresh(false)
+      } else if (data.type === 'job_updated' && data.job) {
+        upsertDownload(data.job)
+      } else if (data.type === 'job_deleted' && data.id) {
+        removeDownload(data.id)
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }
+  eventSource.onerror = () => {
+    eventSource?.close()
+    eventSource = null
+    sseStarted = false
+    if (reconnectTimer || subscriberCount === 0) return
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      if (subscriberCount > 0) connectSSE()
+    }, 3000)
+  }
+}
+
+async function refresh(showLoading = true) {
+  const seq = ++refreshSeq
+  if (showLoading) loading.value = true
+  error.value = null
+  try {
+    const list = await api.listDownloads()
+    if (seq !== refreshSeq) return
+    mergeList(list)
+    } catch (e) {
+    if (seq !== refreshSeq) return
+    error.value = e instanceof Error ? e.message : 'Failed to load downloads'
+  } finally {
+    // Always clear loading for the request that turned it on, even if a newer
+    // background refresh bumped refreshSeq (SSE connected race).
+    if (showLoading) loading.value = false
+  }
+}
+
+function subscribe() {
+  subscriberCount += 1
+  if (subscriberCount === 1) {
+    refresh()
+    connectSSE()
+  } else if (downloads.value.length === 0) {
+    refresh(false)
+  }
+}
+
+function unsubscribe() {
+  subscriberCount = Math.max(0, subscriberCount - 1)
+  if (subscriberCount === 0) {
     clearReconnectTimer()
     eventSource?.close()
     eventSource = null
+    sseStarted = false
     stopPolling()
-  })
+  }
+}
+
+export function useDownloads() {
+  onMounted(subscribe)
+  onUnmounted(unsubscribe)
 
   return { downloads, loading, error, refresh, upsertDownload, removeDownload }
 }

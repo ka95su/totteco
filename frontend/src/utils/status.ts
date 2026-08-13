@@ -16,6 +16,12 @@ export const STATUS_CONFIG: Record<string, StatusConfig> = {
     bgClass: 'bg-amber-400/10',
     icon: 'clock',
   },
+  WAITING: {
+    label: ja.status.WAITING,
+    textClass: 'text-orange-400',
+    bgClass: 'bg-orange-400/10',
+    icon: 'clock',
+  },
   DOWNLOADING: {
     label: ja.status.DOWNLOADING,
     textClass: 'text-emerald-400',
@@ -75,6 +81,7 @@ export const ACTIVE_STATUSES = new Set([
   'DOWNLOADING',
   'MERGING',
   'QUEUED',
+  'WAITING',
   'RETRYING',
   'CANCEL_REQUESTED',
 ])

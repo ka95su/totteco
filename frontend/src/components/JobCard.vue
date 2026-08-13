@@ -11,6 +11,7 @@ import {
   formatResolution,
 } from '../utils/codec'
 import { canDownloadFile, canPlayDownload, getDownloadUrl } from '../utils/media'
+import { formatStartsIn } from '../utils/schedule'
 import { IN_PROGRESS_STATUSES } from '../utils/status'
 import { getDisplayTitle } from '../utils/title'
 import MediaPlayerModal from './MediaPlayerModal.vue'
@@ -63,12 +64,27 @@ const completedAtLabel = computed(() => {
   return `${ja.media.completed}: ${formatDate(props.download.completed_at)}`
 })
 
+const isWaiting = computed(() => props.download.status === 'WAITING')
+
+const waitingInfoLine = computed(() => {
+  if (!isWaiting.value) return null
+  return formatStartsIn(props.download.release_timestamp) ?? ja.form.waitingForRelease
+})
+
+const showErrorMessage = computed(
+  () =>
+    !!props.download.error_message &&
+    props.download.status !== 'WAITING'
+)
+
 const canViewLogs = computed(() =>
   ['DOWNLOADING', 'MERGING', 'FAILED', 'CANCEL_REQUESTED'].includes(props.download.status)
 )
 
 const canCancel = computed(() =>
-  ['QUEUED', 'DOWNLOADING', 'MERGING', 'CANCEL_REQUESTED'].includes(props.download.status)
+  ['QUEUED', 'WAITING', 'DOWNLOADING', 'MERGING', 'CANCEL_REQUESTED'].includes(
+    props.download.status
+  )
 )
 
 const canDelete = computed(() =>
@@ -138,6 +154,9 @@ async function deleteFile() {
         <div class="mt-1">
           <StatusBadge :status="download.status" />
         </div>
+        <p v-if="waitingInfoLine" class="mt-1 text-xs text-slate-400">
+          {{ waitingInfoLine }}
+        </p>
         <p v-if="mediaFactsLine" class="mt-1 text-xs text-slate-400">
           {{ mediaFactsLine }}
         </p>
@@ -220,7 +239,7 @@ async function deleteFile() {
           {{ completedAtLabel }}
         </p>
 
-        <p v-if="download.error_message" class="mt-2 text-xs text-red-400 line-clamp-2">
+        <p v-if="showErrorMessage" class="mt-2 text-xs text-red-400 line-clamp-2">
           {{ download.error_message }}
         </p>
       </div>

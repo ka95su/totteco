@@ -86,8 +86,10 @@ def create_download(
     output_path: str | None,
     format_label: str | None = None,
     live_from_start: bool = False,
+    wait_for_live: bool = False,
     title: str | None = None,
     thumbnail: str | None = None,
+    release_timestamp: int | None = None,
 ) -> Download:
     cfg = get_settings_dict(db)
     resolved_path = output_path or cfg["default_output_path"]
@@ -95,14 +97,19 @@ def create_download(
 
     resolved_title = resolve_title(title, url=url)
     resolved_thumbnail = sanitize_thumbnail(thumbnail)
+    initial_status = (
+        DownloadStatus.WAITING.value if wait_for_live else DownloadStatus.QUEUED.value
+    )
 
     download = Download(
         url=url,
         format=fmt,
         format_label=format_label,
         live_from_start=live_from_start,
+        wait_for_live=wait_for_live,
+        release_timestamp=release_timestamp,
         output_path=resolved_path,
-        status=DownloadStatus.QUEUED.value,
+        status=initial_status,
         title=resolved_title,
         thumbnail=resolved_thumbnail,
     )
@@ -126,6 +133,7 @@ def get_download(db: Session, download_id: int) -> Download | None:
 def request_cancel(db: Session, download: Download) -> Download:
     if download.status in (
         DownloadStatus.QUEUED.value,
+        DownloadStatus.WAITING.value,
         DownloadStatus.DOWNLOADING.value,
         DownloadStatus.MERGING.value,
     ):
@@ -138,7 +146,11 @@ def request_cancel(db: Session, download: Download) -> Download:
 def retry_download(db: Session, download: Download) -> Download:
     if download.status not in (DownloadStatus.FAILED.value, DownloadStatus.CANCELLED.value):
         raise ValueError("Only failed or cancelled downloads can be retried")
-    download.status = DownloadStatus.RETRYING.value
+    download.status = (
+        DownloadStatus.WAITING.value
+        if download.wait_for_live
+        else DownloadStatus.RETRYING.value
+    )
     download.progress = 0.0
     download.downloaded_bytes = 0
     download.total_bytes = None

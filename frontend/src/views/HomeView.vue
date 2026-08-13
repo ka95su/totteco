@@ -22,7 +22,7 @@ const downloading = computed(() =>
   )
 )
 const queued = computed(() =>
-  downloads.value.filter((d) => ['QUEUED', 'RETRYING'].includes(d.status))
+  downloads.value.filter((d) => ['QUEUED', 'WAITING', 'RETRYING'].includes(d.status))
 )
 const recentFinished = computed(() =>
   downloads.value
@@ -33,7 +33,8 @@ const recentFinished = computed(() =>
 
 function onCreated(job: Download) {
   upsertDownload(job)
-  refresh(false)
+  // Background sync only — never set loading (hides the panel and empty→first job).
+  void refresh(false)
 }
 
 function onDeleted(id: number) {

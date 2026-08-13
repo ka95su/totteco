@@ -15,6 +15,7 @@ class Base(DeclarativeBase):
 
 class DownloadStatus(str, enum.Enum):
     QUEUED = "QUEUED"
+    WAITING = "WAITING"
     DOWNLOADING = "DOWNLOADING"
     MERGING = "MERGING"
     COMPLETED = "COMPLETED"
@@ -40,6 +41,8 @@ class Download(Base):
     format: Mapped[str] = mapped_column(Text, default="bv*[height<=1080]+ba/b")
     format_label: Mapped[str | None] = mapped_column(Text, nullable=True)
     live_from_start: Mapped[bool] = mapped_column(Boolean, default=False)
+    wait_for_live: Mapped[bool] = mapped_column(Boolean, default=False)
+    release_timestamp: Mapped[int | None] = mapped_column(Integer, nullable=True)
     filename: Mapped[str | None] = mapped_column(Text, nullable=True)
     filepath: Mapped[str | None] = mapped_column(Text, nullable=True)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)

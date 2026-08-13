@@ -12,6 +12,8 @@ export interface Download {
   format: string
   format_label: string | null
   live_from_start: boolean
+  wait_for_live?: boolean
+  release_timestamp?: number | null
   filename: string | null
   filepath: string | null
   width?: number | null
@@ -50,6 +52,7 @@ export interface PreviewResponse {
   duration: number | null
   is_live: boolean
   live_status: string | null
+  release_timestamp: number | null
   presets: FormatOption[]
   formats: FormatOption[]
 }

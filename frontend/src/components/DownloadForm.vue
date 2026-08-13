@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { ja } from '../i18n/ja'
 import type { AppSettings, Download, FormatOption, PreviewResponse } from '../types'
+import { formatStartsIn } from '../utils/schedule'
 
 const props = defineProps<{
   settings: AppSettings | null
@@ -16,10 +17,15 @@ const url = ref('')
 const selectedFormatId = ref('preset_1080')
 const outputPath = ref('')
 const liveFromStart = ref(false)
+const waitForLive = ref(true)
 const submitting = ref(false)
 const error = ref<string | null>(null)
 const previewLoading = ref(false)
 const preview = ref<PreviewResponse | null>(null)
+
+const isUpcoming = computed(() => preview.value?.live_status === 'is_upcoming')
+
+const startsInLabel = computed(() => formatStartsIn(preview.value?.release_timestamp))
 
 const allFormatOptions = computed(() => {
   if (!preview.value) return defaultPresets()
@@ -98,6 +104,7 @@ watch(url, (val) => {
   if (!val.trim()) {
     selectedFormatId.value = 'preset_1080'
     liveFromStart.value = false
+    waitForLive.value = true
     return
   }
   previewTimer = setTimeout(async () => {
@@ -108,6 +115,7 @@ watch(url, (val) => {
       preview.value = data
       selectedFormatId.value = 'preset_1080'
       liveFromStart.value = data.is_live
+      waitForLive.value = data.live_status === 'is_upcoming'
     } catch {
       preview.value = null
     } finally {
@@ -129,14 +137,17 @@ async function submit() {
       format: option.ytdlp_format,
       format_label: option.label,
       live_from_start: liveFromStart.value,
+      wait_for_live: isUpcoming.value && waitForLive.value,
       output_path: outputPath.value || undefined,
       title: preview.value?.title ?? undefined,
       thumbnail: preview.value?.thumbnail ?? undefined,
+      release_timestamp: preview.value?.release_timestamp ?? undefined,
     })
     url.value = ''
     preview.value = null
     selectedFormatId.value = 'preset_1080'
     liveFromStart.value = false
+    waitForLive.value = true
     emit('created', job)
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Failed to create download'
@@ -165,6 +176,10 @@ async function submit() {
           {{ previewLoading ? ja.form.loadingPreview : preview?.title }}
         </p>
         <p v-if="preview?.is_live" class="mt-1 text-xs text-red-400">LIVE</p>
+        <p v-else-if="isUpcoming" class="mt-1 text-xs text-orange-400">
+          {{ ja.form.upcoming }}
+          <span v-if="startsInLabel"> · {{ startsInLabel }}</span>
+        </p>
       </div>
     </div>
 
@@ -230,6 +245,22 @@ async function submit() {
           <span>
             <span class="text-sm font-medium">{{ ja.form.liveFromStart }}</span>
             <span class="mt-0.5 block text-xs text-slate-400">{{ ja.form.liveFromStartHint }}</span>
+          </span>
+        </label>
+      </div>
+
+      <div
+        v-if="isUpcoming"
+        class="rounded-lg border border-orange-900/50 bg-orange-950/30 p-3"
+      >
+        <label class="flex cursor-pointer items-start gap-3">
+          <input v-model="waitForLive" type="checkbox" class="mt-1 h-4 w-4 rounded" />
+          <span>
+            <span class="text-sm font-medium">{{ ja.form.waitForLive }}</span>
+            <span class="mt-0.5 block text-xs text-slate-400">{{ ja.form.waitForLiveHint }}</span>
+            <span v-if="startsInLabel" class="mt-1 block text-xs text-orange-300/90">
+              {{ startsInLabel }}
+            </span>
           </span>
         </label>
       </div>

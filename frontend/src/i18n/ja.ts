@@ -15,6 +15,13 @@ export const ja = {
     saveTo: '保存先',
     liveFromStart: '生放送を最初から録画',
     liveFromStartHint: '配信中の動画のみ有効です',
+    upcoming: '公開・配信予定',
+    waitForLive: '公開・配信開始まで待ってダウンロード',
+    waitForLiveHint:
+      'プレミア公開や生放送の開始後に自動でダウンロードします（最大24時間待機）',
+    waitingForRelease: '公開・配信の開始を待っています',
+    startsInMinutes: '開始まで約 {n} 分',
+    startsInHours: '開始まで約 {n} 時間',
     loadingPreview: 'プレビューを取得中...',
     loadingFormats: 'フォーマットを取得中...',
     adding: '追加中...',
@@ -35,7 +42,8 @@ export const ja = {
     active: '進行中のジョブ',
   },
   status: {
-    QUEUED: '待機中',
+    QUEUED: 'キュー',
+    WAITING: '待機中',
     DOWNLOADING: 'ダウンロード中',
     MERGING: '結合中',
     COMPLETED: '完了',
@@ -45,7 +53,7 @@ export const ja = {
     CANCELLED: 'キャンセル',
   },
   empty: {
-    queue: '待機中のジョブはありません',
+    queue: 'キューのジョブはありません',
     completed: '完了したダウンロードはありません',
     failed: '失敗したジョブはありません',
     history: 'まだダウンロード履歴がありません',

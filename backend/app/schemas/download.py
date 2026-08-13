@@ -8,9 +8,11 @@ class DownloadCreate(BaseModel):
     format: str = Field(default="bv*[height<=1080]+ba/b")
     format_label: str | None = None
     live_from_start: bool = False
+    wait_for_live: bool = False
     output_path: str | None = None
     title: str | None = None
     thumbnail: str | None = None
+    release_timestamp: int | None = None
 
 
 class DownloadResponse(BaseModel):
@@ -27,6 +29,8 @@ class DownloadResponse(BaseModel):
     format: str
     format_label: str | None
     live_from_start: bool
+    wait_for_live: bool = False
+    release_timestamp: int | None = None
     filename: str | None
     filepath: str | None
     width: int | None = None
@@ -74,6 +78,7 @@ class PreviewResponse(BaseModel):
     duration: int | None = None
     is_live: bool = False
     live_status: str | None = None
+    release_timestamp: int | None = None
     presets: list[FormatOption]
     formats: list[FormatOption]
 

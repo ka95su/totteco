@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Totteco 設定</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="header">
+        <img src="icons/icon48.png" alt="" width="28" height="28" />
+        <h1>Totteco 設定</h1>
+      </header>
+
+      <form id="form" class="card">
+        <label class="field">
+          <span class="label">API ベース URL</span>
+          <input
+            id="baseUrl"
+            name="baseUrl"
+            type="url"
+            required
+            placeholder="http://192.168.0.16:8000"
+            autocomplete="off"
+          />
+          <span class="hint">例: http://192.168.0.16:8000（末尾スラッシュ不要）</span>
+        </label>
+
+        <p id="status" class="status" hidden></p>
+
+        <div class="actions">
+          <button type="button" id="testBtn" class="btn ghost">接続テスト</button>
+          <button type="submit" class="btn primary">保存</button>
+        </div>
+      </form>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

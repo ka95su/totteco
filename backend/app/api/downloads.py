@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -7,6 +8,8 @@ from app.services.settings_service import create_download, delete_download_file,
 from app.worker.manager import notify_job_deleted, notify_job_updated
 
 router = APIRouter(prefix="/api/downloads", tags=["downloads"])
+
+_NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 
 
 @router.post("", response_model=DownloadResponse, status_code=201)
@@ -19,8 +22,10 @@ async def create_download_endpoint(body: DownloadCreate, db: Session = Depends(g
             body.output_path,
             body.format_label,
             body.live_from_start,
+            body.wait_for_live,
             body.title,
             body.thumbnail,
+            body.release_timestamp,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -30,7 +35,9 @@ async def create_download_endpoint(body: DownloadCreate, db: Session = Depends(g
 
 @router.get("", response_model=list[DownloadResponse])
 def list_downloads_endpoint(status: str | None = Query(default=None), db: Session = Depends(get_db)):
-    return list_downloads(db, status)
+    items = list_downloads(db, status)
+    payload = [DownloadResponse.model_validate(item).model_dump(mode="json") for item in items]
+    return JSONResponse(content=payload, headers=_NO_STORE_HEADERS)
 
 
 @router.get("/{download_id}", response_model=DownloadResponse)

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Totteco</title>
+    <link rel="stylesheet" href="picker.css" />
+  </head>
+  <body>
+    <header class="header">
+      <img src="icons/icon16.png" alt="" width="16" height="16" />
+      <span>Totteco</span>
+    </header>
+
+    <main class="body">
+      <div id="configError" class="banner warn" hidden>
+        <p>API に接続できません。設定を確認してください。</p>
+        <button type="button" id="openOptions" class="linkish">設定を開く</button>
+      </div>
+
+      <div id="previewCard" class="preview-card">
+        <div id="thumbWrap" class="thumb skeleton"></div>
+        <div class="preview-meta">
+          <p id="titleEl" class="title skeleton-text">読み込み中…</p>
+          <div id="badgeEl" class="badges" hidden></div>
+        </div>
+      </div>
+
+      <div id="previewWarn" class="banner warn" hidden>
+        情報を取得できませんでした。デフォルト最高画質で続行できます。
+      </div>
+
+      <p id="formError" class="error" hidden></p>
+
+      <label class="field">
+        <span class="label">画質</span>
+        <select id="formatSelect" disabled>
+          <option value="preset_best">読み込み中…</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="label">保存先</span>
+        <select id="pathSelect" disabled>
+          <option value="">読み込み中…</option>
+        </select>
+      </label>
+
+      <div id="liveCard" class="option-card live" hidden>
+        <label class="check">
+          <input id="liveFromStart" type="checkbox" />
+          <span>
+            <span class="check-title">最初から録画</span>
+            <span class="check-hint">ライブ開始時点から保存します</span>
+          </span>
+        </label>
+      </div>
+
+      <div id="waitCard" class="option-card wait" hidden>
+        <label class="check">
+          <input id="waitForLive" type="checkbox" checked />
+          <span>
+            <span class="check-title">配信開始を待つ</span>
+            <span class="check-hint">プレミア / 配信開始まで待機してから取得します</span>
+            <span id="startsInEl" class="check-extra" hidden></span>
+          </span>
+        </label>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <button type="button" id="cancelBtn" class="btn ghost">キャンセル</button>
+      <button type="button" id="submitBtn" class="btn primary" disabled>ダウンロード開始</button>
+    </footer>
+
+    <script type="module" src="picker.js"></script>
+  </body>
+</html>

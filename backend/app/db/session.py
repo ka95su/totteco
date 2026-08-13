@@ -20,6 +20,8 @@ def migrate_db() -> None:
     alterations = {
         "format_label": "ALTER TABLE downloads ADD COLUMN format_label TEXT",
         "live_from_start": "ALTER TABLE downloads ADD COLUMN live_from_start BOOLEAN DEFAULT 0",
+        "wait_for_live": "ALTER TABLE downloads ADD COLUMN wait_for_live BOOLEAN DEFAULT 0",
+        "release_timestamp": "ALTER TABLE downloads ADD COLUMN release_timestamp INTEGER",
         "filepath": "ALTER TABLE downloads ADD COLUMN filepath TEXT",
         "width": "ALTER TABLE downloads ADD COLUMN width INTEGER",
         "height": "ALTER TABLE downloads ADD COLUMN height INTEGER",

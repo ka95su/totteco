@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 from collections.abc import Callable
@@ -10,6 +11,38 @@ from pathlib import Path
 
 from app.db.models import Download
 from app.db.session import SessionLocal
+
+DENO_BIN_CANDIDATES = (
+    Path("/usr/local/bin/deno"),
+    Path("/usr/bin/deno"),
+)
+
+UPCOMING_ERROR_RE = re.compile(
+    r"premieres in|this live event will begin|live event will begin",
+    re.IGNORECASE,
+)
+
+
+def resolve_deno_path() -> str | None:
+    for candidate in DENO_BIN_CANDIDATES:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    which = shutil.which("deno")
+    return which
+
+
+def ytdlp_js_runtime_args() -> list[str]:
+    """Pass explicit Deno path when available so yt-dlp finds the JS runtime."""
+    deno = resolve_deno_path()
+    if not deno:
+        return []
+    return ["--js-runtimes", f"deno:{deno}"]
+
+
+def is_upcoming_availability_error(text: str | None) -> bool:
+    if not text:
+        return False
+    return bool(UPCOMING_ERROR_RE.search(text))
 
 PRESETS = [
     {
@@ -89,14 +122,53 @@ def _resolution_label(fmt: dict) -> str:
     return "audio"
 
 
+_VIDEO_CODEC_SHORT = {
+    "avc1": "H.264",
+    "avc": "H.264",
+    "h264": "H.264",
+    "hev1": "H.265",
+    "hvc1": "H.265",
+    "hevc": "H.265",
+    "h265": "H.265",
+    "av01": "AV1",
+    "av1": "AV1",
+    "vp9": "VP9",
+    "vp09": "VP9",
+    "vp8": "VP8",
+}
+
+_AUDIO_CODEC_SHORT = {
+    "mp4a": "AAC",
+    "aac": "AAC",
+    "opus": "Opus",
+    "mp3": "MP3",
+    "vorbis": "Vorbis",
+}
+
+
+def _short_codec(name: str | None, table: dict[str, str]) -> str | None:
+    if not name or name == "none":
+        return None
+    base = name.split(".")[0].split(",")[0].lower()
+    if base in table:
+        return table[base]
+    for key, label in table.items():
+        if base.startswith(key):
+            return label
+    return base.upper()
+
+
 def _codec_label(fmt: dict) -> str:
-    parts = []
-    if fmt.get("ext"):
-        parts.append(str(fmt["ext"]))
-    vcodec = fmt.get("vcodec") or "none"
-    if vcodec and vcodec != "none":
-        parts.append(vcodec.split(".")[0][:12])
-    return " ".join(parts) if parts else "unknown"
+    v = _short_codec(fmt.get("vcodec"), _VIDEO_CODEC_SHORT)
+    a = _short_codec(fmt.get("acodec"), _AUDIO_CODEC_SHORT)
+    if v and a:
+        return f"{v}/{a}"
+    if v:
+        return v
+    if a:
+        return a
+    ext = fmt.get("ext")
+    return str(ext) if ext else ""
 
 
 def _format_kind(fmt: dict) -> str:
@@ -138,7 +210,8 @@ def build_format_options(formats: list[dict]) -> tuple[list[dict], list[dict]]:
         else:
             note = "音声のみ"
 
-        label_parts = [f"[{format_id}]", res, codec, note]
+        # Keep labels short for <select>: no format_id prefix.
+        label_parts = [res, codec, note]
         if size:
             label_parts.append(size)
         label = " · ".join(p for p in label_parts if p)
@@ -210,11 +283,13 @@ def build_ytdlp_command(
     fmt: str,
     fragment_concurrency: int,
     live_from_start: bool = False,
+    wait_for_live: bool = False,
 ) -> list[str]:
     fmt = normalize_format(fmt)
     output_template = str(Path(output_path) / "%(title)s.%(ext)s")
     cmd = [
         "yt-dlp",
+        *ytdlp_js_runtime_args(),
         url,
         "-o",
         output_template,
@@ -255,6 +330,10 @@ def build_ytdlp_command(
 
     if live_from_start:
         cmd.append("--live-from-start")
+
+    if wait_for_live:
+        # Polling interval (seconds), not max wait — race safety after WAITING→QUEUED.
+        cmd.extend(["--wait-for-video", "15"])
 
     return cmd
 
@@ -359,6 +438,7 @@ def parse_progress_line(line: str) -> ProgressUpdate | None:
 async def _run_ytdlp_json(url: str) -> dict:
     proc = await asyncio.create_subprocess_exec(
         "yt-dlp",
+        *ytdlp_js_runtime_args(),
         "-J",
         "--no-download",
         "--no-playlist",
@@ -379,6 +459,12 @@ async def fetch_preview(url: str) -> dict:
 
     is_live = bool(data.get("is_live"))
     live_status = data.get("live_status")
+    release_timestamp = data.get("release_timestamp")
+    if release_timestamp is not None:
+        try:
+            release_timestamp = int(release_timestamp)
+        except (TypeError, ValueError):
+            release_timestamp = None
 
     return {
         "title": data.get("title"),
@@ -386,6 +472,7 @@ async def fetch_preview(url: str) -> dict:
         "duration": data.get("duration"),
         "is_live": is_live,
         "live_status": live_status,
+        "release_timestamp": release_timestamp,
         "presets": presets,
         "formats": detailed,
     }

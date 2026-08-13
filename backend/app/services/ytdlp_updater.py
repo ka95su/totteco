@@ -26,7 +26,7 @@ def _pip_upgrade_ytdlp() -> None:
     before = _get_ytdlp_version()
     logger.info("yt-dlp version before update: %s", before)
     result = subprocess.run(
-        ["pip", "install", "-U", "yt-dlp"],
+        ["pip", "install", "-U", "yt-dlp[default]"],
         capture_output=True,
         text=True,
         timeout=300,
