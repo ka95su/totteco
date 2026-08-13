@@ -5,6 +5,11 @@ import { api } from '../api/client'
 import { formatBytes, formatDate, formatEta, formatSpeed } from '../composables/useDownloads'
 import { ja } from '../i18n/ja'
 import type { Download } from '../types'
+import {
+  formatBitrateKbps,
+  formatCodecPair,
+  formatResolution,
+} from '../utils/codec'
 import { canDownloadFile, canPlayDownload, getDownloadUrl } from '../utils/media'
 import { IN_PROGRESS_STATUSES } from '../utils/status'
 import { getDisplayTitle } from '../utils/title'
@@ -30,6 +35,33 @@ const downloadUrl = computed(() => getDownloadUrl(props.download.id))
 
 const isMerging = computed(() => props.download.status === 'MERGING')
 const showProgress = computed(() => IN_PROGRESS_STATUSES.has(props.download.status))
+
+const resolution = computed(() =>
+  formatResolution(props.download.width, props.download.height)
+)
+const codecPair = computed(() =>
+  formatCodecPair(props.download.vcodec, props.download.acodec)
+)
+const bitrate = computed(() =>
+  formatBitrateKbps(props.download.tbr ?? props.download.vbr)
+)
+
+const isCompleted = computed(() => props.download.status === 'COMPLETED')
+
+const mediaFactsLine = computed(() => {
+  if (!showProgress.value && !isCompleted.value) return null
+  const parts = [resolution.value, codecPair.value, bitrate.value]
+  if (isCompleted.value && props.download.total_bytes) {
+    parts.push(formatBytes(props.download.total_bytes))
+  }
+  const filtered = parts.filter(Boolean)
+  return filtered.length ? filtered.join(' · ') : null
+})
+
+const completedAtLabel = computed(() => {
+  if (!isCompleted.value || !props.download.completed_at) return null
+  return `${ja.media.completed}: ${formatDate(props.download.completed_at)}`
+})
 
 const canViewLogs = computed(() =>
   ['DOWNLOADING', 'MERGING', 'FAILED', 'CANCEL_REQUESTED'].includes(props.download.status)
@@ -106,6 +138,9 @@ async function deleteFile() {
         <div class="mt-1">
           <StatusBadge :status="download.status" />
         </div>
+        <p v-if="mediaFactsLine" class="mt-1 text-xs text-slate-400">
+          {{ mediaFactsLine }}
+        </p>
         <p v-if="showFormat && download.format_label" class="mt-1 text-xs text-slate-500">
           {{ download.format_label }}
         </p>
@@ -181,17 +216,9 @@ async function deleteFile() {
           </div>
         </div>
 
-        <div v-else-if="download.status === 'COMPLETED'" class="mt-2 text-xs text-slate-400">
-          <span
-            v-if="download.filename"
-            :class="{ 'cursor-pointer hover:text-sky-400 hover:underline': playable }"
-            @click="openPlayer"
-          >
-            {{ download.filename }}
-          </span>
-          <span v-if="download.total_bytes"> · {{ formatBytes(download.total_bytes) }}</span>
-          <span> · {{ formatDate(download.completed_at) }}</span>
-        </div>
+        <p v-else-if="completedAtLabel" class="mt-2 text-xs text-slate-500">
+          {{ completedAtLabel }}
+        </p>
 
         <p v-if="download.error_message" class="mt-2 text-xs text-red-400 line-clamp-2">
           {{ download.error_message }}

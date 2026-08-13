@@ -155,6 +155,55 @@ def build_format_options(formats: list[dict]) -> tuple[list[dict], list[dict]]:
     return presets, detailed
 
 
+MEDIA_PRINT_FIELDS = (
+    "width",
+    "height",
+    "vcodec",
+    "acodec",
+    "fps",
+    "vbr",
+    "abr",
+    "tbr",
+)
+
+_NA_VALUES = {"", "NA", "N/A", "NONE", "NULL", "UNKNOWN", "NAN"}
+
+
+def _print_args(when: str, fields: tuple[str, ...]) -> list[str]:
+    args: list[str] = []
+    for field in fields:
+        args.extend(["--print", f"{when}:YTDL_PRINT:{field}:%({field})s"])
+    return args
+
+
+def parse_print_value(raw: str) -> str | None:
+    val = raw.strip()
+    if val.upper() in _NA_VALUES:
+        return None
+    return val
+
+
+def coerce_int(raw: str | None) -> int | None:
+    if raw is None:
+        return None
+    try:
+        return int(float(raw))
+    except ValueError:
+        return None
+
+
+def coerce_float(raw: str | None) -> float | None:
+    if raw is None:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    if value != value:  # NaN
+        return None
+    return value
+
+
 def build_ytdlp_command(
     url: str,
     output_path: str,
@@ -174,12 +223,16 @@ def build_ytdlp_command(
         "--progress",
         "--progress-template",
         "download:download:%(progress._percent_str)s|%(progress._downloaded_bytes_str)s|%(progress._total_bytes_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(filename)s",
+        *_print_args("before_dl", MEDIA_PRINT_FIELDS),
         "--print",
         "after_move:YTDL_PRINT:filepath:%(filepath)s",
         "--print",
         "after_move:YTDL_PRINT:title:%(title)s",
         "--print",
         "after_move:YTDL_PRINT:thumbnail:%(thumbnail)s",
+        *_print_args("after_move", MEDIA_PRINT_FIELDS),
+        "--print",
+        "after_move:YTDL_PRINT:filesize:%(filesize,filesize_approx)s",
         "-N",
         str(fragment_concurrency),
         "--no-keep-fragments",
@@ -352,16 +405,49 @@ class YtdlpRunner:
         self,
         on_progress: Callable[[ProgressUpdate], None] | None = None,
         on_log_line: Callable[[str], None] | None = None,
+        on_media_meta: Callable[[dict], None] | None = None,
         job_id: int | None = None,
     ):
         self.process: subprocess.Popen[str] | None = None
         self.on_progress = on_progress
         self.on_log_line = on_log_line
+        self.on_media_meta = on_media_meta
         self.job_id = job_id
         self.title: str | None = None
         self.thumbnail: str | None = None
         self.filepath: str | None = None
+        self.filesize: int | None = None
+        self.width: int | None = None
+        self.height: int | None = None
+        self.vcodec: str | None = None
+        self.acodec: str | None = None
+        self.fps: float | None = None
+        self.vbr: float | None = None
+        self.abr: float | None = None
+        self.tbr: float | None = None
         self._cancelled = False
+
+    def media_fields(self) -> dict:
+        fields: dict = {}
+        if self.width is not None:
+            fields["width"] = self.width
+        if self.height is not None:
+            fields["height"] = self.height
+        if self.vcodec is not None:
+            fields["vcodec"] = self.vcodec
+        if self.acodec is not None:
+            fields["acodec"] = self.acodec
+        if self.fps is not None:
+            fields["fps"] = self.fps
+        if self.vbr is not None:
+            fields["vbr"] = self.vbr
+        if self.abr is not None:
+            fields["abr"] = self.abr
+        if self.tbr is not None:
+            fields["tbr"] = self.tbr
+        if self.filesize is not None:
+            fields["filesize"] = self.filesize
+        return fields
 
     def start(self, cmd: list[str]) -> None:
         env = {**os.environ, "PYTHONUNBUFFERED": "1"}
@@ -386,6 +472,68 @@ class YtdlpRunner:
             else:
                 self.process.terminate()
 
+    def _apply_print_line(self, line: str) -> bool:
+        if not line.startswith("YTDL_PRINT:"):
+            return False
+        rest = line[len("YTDL_PRINT:") :]
+        key, sep, raw = rest.partition(":")
+        if not sep:
+            return False
+        value = parse_print_value(raw)
+
+        changed = False
+        if key == "filepath" and value:
+            self.filepath = value
+            return False
+        if key == "title" and value:
+            self.title = value
+            return False
+        if key == "thumbnail" and value:
+            self.thumbnail = value
+            return False
+        if key == "filesize" and value is not None:
+            size = coerce_int(value)
+            if size is not None and size > 0:
+                self.filesize = size
+                changed = True
+        elif key == "width":
+            width = coerce_int(value)
+            if width is not None and width > 0:
+                self.width = width
+                changed = True
+        elif key == "height":
+            height = coerce_int(value)
+            if height is not None and height > 0:
+                self.height = height
+                changed = True
+        elif key == "vcodec" and value and value.lower() != "none":
+            self.vcodec = value
+            changed = True
+        elif key == "acodec" and value and value.lower() != "none":
+            self.acodec = value
+            changed = True
+        elif key == "fps":
+            fps = coerce_float(value)
+            if fps is not None and fps > 0:
+                self.fps = fps
+                changed = True
+        elif key == "vbr":
+            vbr = coerce_float(value)
+            if vbr is not None and vbr > 0:
+                self.vbr = vbr
+                changed = True
+        elif key == "abr":
+            abr = coerce_float(value)
+            if abr is not None and abr > 0:
+                self.abr = abr
+                changed = True
+        elif key == "tbr":
+            tbr = coerce_float(value)
+            if tbr is not None and tbr > 0:
+                self.tbr = tbr
+                changed = True
+        return changed
+
     def wait_and_collect(self) -> tuple[int, str]:
         assert self.process is not None
         output_lines: list[str] = []
@@ -400,12 +548,14 @@ class YtdlpRunner:
                     update = parse_progress_line(line)
                     if update:
                         self.on_progress(update)
-                if line.startswith("YTDL_PRINT:filepath:"):
-                    self.filepath = line[len("YTDL_PRINT:filepath:") :].strip()
-                elif line.startswith("YTDL_PRINT:title:"):
-                    self.title = line[len("YTDL_PRINT:title:") :].strip()
-                elif line.startswith("YTDL_PRINT:thumbnail:"):
-                    self.thumbnail = line[len("YTDL_PRINT:thumbnail:") :].strip()
+                if self._apply_print_line(line) and self.on_media_meta:
+                    fields = {
+                        k: v
+                        for k, v in self.media_fields().items()
+                        if k != "filesize"
+                    }
+                    if fields:
+                        self.on_media_meta(fields)
 
         code = self.process.wait()
         return code, "\n".join(output_lines)

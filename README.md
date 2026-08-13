@@ -22,19 +22,65 @@ UGREEN NAS 上で Docker Compose により動作する **Totteco** — yt-dlp �
 
 Docker Compose で frontend / backend を起動し、ブラウザから VPN 経由でアクセスする構成です。ジョブは SQLite に保存され、Worker が yt-dlp でダウンロードします。
 
-### デプロイ構成
+### ディレクトリ構成
+
+```text
+Totteco/
+├── docker-compose.yml
+├── .env.example
+├── README.md
+├── LICENSE
+├── frontend/                 # Vue 3 + TypeScript + Vite + nginx
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   ├── package.json
+│   └── src/
+│       ├── api/              # API クライアント
+│       ├── components/       # DownloadForm, JobCard, JobList 等
+│       ├── composables/      # useDownloads（一覧 + SSE）
+│       ├── layouts/
+│       ├── router/
+│       ├── views/            # Home / History / Logs / Swagger / Settings
+│       └── utils/
+├── backend/                  # FastAPI + Worker + SQLite
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   └── app/
+│       ├── main.py
+│       ├── config.py
+│       ├── db/               # models, session
+│       ├── schemas/
+│       ├── api/              # downloads, preview, events, logs, settings, media
+│       ├── services/         # downloader, settings_service, log_buffer 等
+│       └── worker/manager.py # asyncio Worker + EventBroadcaster
+├── data/                     # SQLite（volume）
+│   └── .gitkeep
+└── downloads/                # ローカル開発用（gitignore）
+```
+
+### アーキテクチャ
 
 ```mermaid
 flowchart TB
-  User[Browser] -->|VPN_Tailscale| Frontend
-  subgraph dockerCompose [Docker_Compose]
-    Frontend["frontend_nginx_3000"]
-    Backend["backend_FastAPI_8000"]
-    Frontend -->|proxy_/api_/docs| Backend
-    Backend --> Sqlite[(SQLite_jobs.db)]
-    Backend --> Worker["Worker_yt-dlp"]
-    Worker --> Volume["/downloads_NAS_volume"]
-  end
+  Browser["Browser_PC_Smartphone"]
+  Tailscale["Tailscale_VPN"]
+  Frontend["Frontend_Vue3_nginx"]
+  Backend["Backend_FastAPI"]
+  Worker["WorkerManager_asyncio"]
+  SQLite["SQLite_jobs.db"]
+  YtDlp["yt-dlp_subprocess"]
+  FFmpeg["FFmpeg"]
+  Downloads["downloads_NAS_volume"]
+
+  Browser --> Tailscale --> Frontend
+  Frontend -->|"REST_and_SSE"| Backend
+  Backend --> SQLite
+  Backend --> Worker
+  Worker -->|"Semaphore_N"| YtDlp
+  YtDlp --> FFmpeg
+  YtDlp --> Downloads
+  Worker -->|"progress_update"| SQLite
+  Backend -->|"SSE_broadcast"| Frontend
 ```
 
 ### ジョブの流れ
@@ -54,7 +100,7 @@ sequenceDiagram
   W-->>UI: SSE_job_updated
 ```
 
-スタック: Vue 3 + nginx / FastAPI + Worker / SQLite / yt-dlp
+スタック: Vue 3 + nginx / FastAPI + Worker / SQLite / yt-dlp / FFmpeg
 
 ## 画面構成
 

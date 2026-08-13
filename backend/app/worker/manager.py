@@ -8,8 +8,11 @@ from app.db.models import Download, DownloadStatus
 from app.db.session import SessionLocal
 from app.services.downloader import YtdlpRunner, build_ytdlp_command, fetch_preview, update_download_in_db
 from app.services.log_buffer import log_buffer
+from app.services.media_probe import probe_media
 from app.services.settings_service import get_settings_dict
 from app.services.title_utils import is_bad_title, resolve_title, sanitize_thumbnail
+
+MEDIA_DB_KEYS = ("width", "height", "vcodec", "acodec", "fps", "vbr", "abr", "tbr")
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +62,14 @@ def download_to_dict(download: Download) -> dict:
         "live_from_start": download.live_from_start,
         "filename": download.filename,
         "filepath": download.filepath,
+        "width": download.width,
+        "height": download.height,
+        "vcodec": download.vcodec,
+        "acodec": download.acodec,
+        "fps": download.fps,
+        "vbr": download.vbr,
+        "abr": download.abr,
+        "tbr": download.tbr,
         "output_path": download.output_path,
         "error_message": download.error_message,
         "retry_count": download.retry_count,
@@ -241,7 +252,20 @@ class WorkerManager:
                 def on_log_line(line: str) -> None:
                     log_buffer.append_job(job_id, line)
 
-                runner = YtdlpRunner(on_progress=on_progress, on_log_line=on_log_line, job_id=job_id)
+                def on_media_meta(fields: dict) -> None:
+                    db_fields = {k: fields[k] for k in MEDIA_DB_KEYS if k in fields}
+                    if not db_fields:
+                        return
+                    updated = update_download_in_db(job_id, **db_fields)
+                    if updated and loop:
+                        asyncio.run_coroutine_threadsafe(notify_job_updated(updated), loop)
+
+                runner = YtdlpRunner(
+                    on_progress=on_progress,
+                    on_log_line=on_log_line,
+                    on_media_meta=on_media_meta,
+                    job_id=job_id,
+                )
                 self._runners[job_id] = runner
                 cmd = build_ytdlp_command(url, output_path, fmt, fragment_concurrency, live_from_start)
                 log_buffer.append_app("INFO", "worker", f"Job {job_id} started: {url}")
@@ -286,6 +310,24 @@ class WorkerManager:
                             thumb = sanitize_thumbnail(runner.thumbnail)
                             if thumb:
                                 job.thumbnail = thumb
+
+                        media = runner.media_fields()
+                        for key in MEDIA_DB_KEYS:
+                            if key in media:
+                                setattr(job, key, media[key])
+                        if media.get("filesize") and not job.total_bytes:
+                            job.total_bytes = media["filesize"]
+
+                        needs_probe = job.filepath and (
+                            job.height is None or job.vcodec is None
+                        )
+                        if needs_probe:
+                            probed = probe_media(job.filepath)
+                            for key in MEDIA_DB_KEYS:
+                                if getattr(job, key) is None and key in probed:
+                                    setattr(job, key, probed[key])
+                            if not job.total_bytes and probed.get("filesize"):
+                                job.total_bytes = probed["filesize"]
                     else:
                         job.status = DownloadStatus.FAILED.value
                         job.error_message = output[-500:] if output else f"yt-dlp exited with code {code}"

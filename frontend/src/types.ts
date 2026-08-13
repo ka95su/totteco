@@ -14,6 +14,14 @@ export interface Download {
   live_from_start: boolean
   filename: string | null
   filepath: string | null
+  width?: number | null
+  height?: number | null
+  vcodec?: string | null
+  acodec?: string | null
+  fps?: number | null
+  vbr?: number | null
+  abr?: number | null
+  tbr?: number | null
   output_path: string
   error_message: string | null
   retry_count: number

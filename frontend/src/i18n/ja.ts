@@ -69,6 +69,9 @@ export const ja = {
   progress: {
     downloaded: 'ダウンロード済み',
   },
+  media: {
+    completed: '完了',
+  },
   logs: {
     title: 'ログ',
     appLogs: 'アプリログ',

@@ -29,6 +29,14 @@ class DownloadResponse(BaseModel):
     live_from_start: bool
     filename: str | None
     filepath: str | None
+    width: int | None = None
+    height: int | None = None
+    vcodec: str | None = None
+    acodec: str | None = None
+    fps: float | None = None
+    vbr: float | None = None
+    abr: float | None = None
+    tbr: float | None = None
     output_path: str
     error_message: str | None
     retry_count: int

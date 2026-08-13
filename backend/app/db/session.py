@@ -17,13 +17,23 @@ def migrate_db() -> None:
         return
 
     columns = {col["name"] for col in inspector.get_columns("downloads")}
+    alterations = {
+        "format_label": "ALTER TABLE downloads ADD COLUMN format_label TEXT",
+        "live_from_start": "ALTER TABLE downloads ADD COLUMN live_from_start BOOLEAN DEFAULT 0",
+        "filepath": "ALTER TABLE downloads ADD COLUMN filepath TEXT",
+        "width": "ALTER TABLE downloads ADD COLUMN width INTEGER",
+        "height": "ALTER TABLE downloads ADD COLUMN height INTEGER",
+        "vcodec": "ALTER TABLE downloads ADD COLUMN vcodec VARCHAR(64)",
+        "acodec": "ALTER TABLE downloads ADD COLUMN acodec VARCHAR(64)",
+        "fps": "ALTER TABLE downloads ADD COLUMN fps FLOAT",
+        "vbr": "ALTER TABLE downloads ADD COLUMN vbr FLOAT",
+        "abr": "ALTER TABLE downloads ADD COLUMN abr FLOAT",
+        "tbr": "ALTER TABLE downloads ADD COLUMN tbr FLOAT",
+    }
     with engine.begin() as conn:
-        if "format_label" not in columns:
-            conn.execute(text("ALTER TABLE downloads ADD COLUMN format_label TEXT"))
-        if "live_from_start" not in columns:
-            conn.execute(text("ALTER TABLE downloads ADD COLUMN live_from_start BOOLEAN DEFAULT 0"))
-        if "filepath" not in columns:
-            conn.execute(text("ALTER TABLE downloads ADD COLUMN filepath TEXT"))
+        for name, sql in alterations.items():
+            if name not in columns:
+                conn.execute(text(sql))
 
 
 def init_db() -> None:
