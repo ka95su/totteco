@@ -26,7 +26,7 @@ const isSwagger = computed(() => route.path.startsWith('/swagger'))
 </script>
 
 <template>
-  <div class="flex min-h-screen bg-slate-950 text-slate-100">
+  <div class="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
     <!-- Mobile overlay -->
     <div
       v-if="sidebarOpen"
@@ -37,7 +37,7 @@ const isSwagger = computed(() => route.path.startsWith('/swagger'))
     <!-- Sidebar -->
     <aside
       :class="[
-        'fixed inset-y-0 left-0 z-50 flex w-56 flex-col border-r border-slate-800 bg-slate-900 transition-transform lg:static lg:translate-x-0',
+        'fixed inset-y-0 left-0 z-50 flex h-full w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900 transition-transform lg:static lg:translate-x-0',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full',
       ]"
     >
