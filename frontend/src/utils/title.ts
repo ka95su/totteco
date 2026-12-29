@@ -15,6 +15,9 @@ function stemFromFilename(filename: string | null | undefined): string | null {
 }
 
 export function getDisplayTitle(download: Download): string {
+  if (download.custom_filename) {
+    return download.custom_filename
+  }
   if (!isBadTitle(download.title) && download.title) {
     return download.title
   }

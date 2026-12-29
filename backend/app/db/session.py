@@ -23,6 +23,7 @@ def migrate_db() -> None:
         "wait_for_live": "ALTER TABLE downloads ADD COLUMN wait_for_live BOOLEAN DEFAULT 0",
         "release_timestamp": "ALTER TABLE downloads ADD COLUMN release_timestamp INTEGER",
         "filepath": "ALTER TABLE downloads ADD COLUMN filepath TEXT",
+        "custom_filename": "ALTER TABLE downloads ADD COLUMN custom_filename TEXT",
         "width": "ALTER TABLE downloads ADD COLUMN width INTEGER",
         "height": "ALTER TABLE downloads ADD COLUMN height INTEGER",
         "vcodec": "ALTER TABLE downloads ADD COLUMN vcodec VARCHAR(64)",

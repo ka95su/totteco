@@ -8,9 +8,11 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 from app.db.models import Download
 from app.db.session import SessionLocal
+from app.services.cookies_service import bilibili_session_valid, ytdlp_cookie_args
 
 DENO_BIN_CANDIDATES = (
     Path("/usr/local/bin/deno"),
@@ -277,6 +279,76 @@ def coerce_float(raw: str | None) -> float | None:
     return value
 
 
+_BILIBILI_SHORT_HOSTS = {"b23.tv", "bili2233.cn"}
+_BILIBILI_LOCALE_VIDEO_RE = re.compile(
+    r"^/[a-z]{2}(?:-[a-z]+)?(/video/(?:BV[0-9A-Za-z]+|av\d+).*)$", re.IGNORECASE
+)
+
+
+def _is_bilibili_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return (
+        host == "bilibili.com"
+        or host.endswith(".bilibili.com")
+        or host in _BILIBILI_SHORT_HOSTS
+    )
+
+
+def _normalize_bilibili_url(url: str) -> str:
+    """Strip locale prefix (/ja/video/...) and tracking params from bilibili URLs.
+
+    yt-dlp's bilibili extractor does not match locale-prefixed paths and
+    falls back to the generic extractor, which fails on the HTML page.
+    """
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not (host == "bilibili.com" or host.endswith(".bilibili.com")):
+        return url
+    path = parsed.path
+    m = _BILIBILI_LOCALE_VIDEO_RE.match(path)
+    if m:
+        path = m.group(1)
+    if "/video/" in path:
+        page = parse_qs(parsed.query).get("p", [None])[0]
+        query = f"?p={page}" if page and page != "1" else ""
+        return f"https://www.bilibili.com{path.rstrip('/')}{query}"
+    return url
+
+
+def resolve_bilibili_url(url: str) -> str:
+    """Expand bilibili short URLs (b23.tv / bili2233.cn) and normalize.
+
+    Short URLs also miss yt-dlp's bilibili extractor, so expand the
+    redirect first. On any network error, return the URL unchanged.
+    """
+    host = (urlparse(url).hostname or "").lower()
+    if host in _BILIBILI_SHORT_HOSTS:
+        try:
+            import urllib.request
+
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0"},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                url = resp.geturl()
+        except Exception:
+            return url
+    return _normalize_bilibili_url(url)
+
+
+def _cookie_args_for(url: str) -> list[str]:
+    """Cookie args for a URL, dropping an expired bilibili session.
+
+    With dead bilibili cookies yt-dlp skips try_look and bilibili caps
+    quality at 480p; without them try_look yields 720p/1080p.
+    """
+    if _is_bilibili_url(url) and not bilibili_session_valid():
+        return ytdlp_cookie_args(exclude={"bilibili"})
+    return ytdlp_cookie_args()
+
+
 def build_ytdlp_command(
     url: str,
     output_path: str,
@@ -284,12 +356,21 @@ def build_ytdlp_command(
     fragment_concurrency: int,
     live_from_start: bool = False,
     wait_for_live: bool = False,
+    custom_filename: str | None = None,
 ) -> list[str]:
+    url = resolve_bilibili_url(url)
     fmt = normalize_format(fmt)
-    output_template = str(Path(output_path) / "%(title)s.%(ext)s")
+    stem = (custom_filename or "").strip()
+    # yt-dlp template: escape % so a literal name cannot inject fields
+    name_template = stem.replace("%", "%%") + ".%(ext)s" if stem else "%(title)s.%(ext)s"
+    output_template = str(Path(output_path) / name_template)
     cmd = [
         "yt-dlp",
         *ytdlp_js_runtime_args(),
+        *_cookie_args_for(url),
+        # bilibili's CDN rejects requests without a Range header (HTTP 567)
+        # for some videos; chunked downloads always send Range.
+        *(["--http-chunk-size", "10M"] if _is_bilibili_url(url) else []),
         url,
         "-o",
         output_template,
@@ -436,9 +517,12 @@ def parse_progress_line(line: str) -> ProgressUpdate | None:
 
 
 async def _run_ytdlp_json(url: str) -> dict:
+    url = await asyncio.to_thread(resolve_bilibili_url, url)
+    cookie_args = await asyncio.to_thread(_cookie_args_for, url)
     proc = await asyncio.create_subprocess_exec(
         "yt-dlp",
         *ytdlp_js_runtime_args(),
+        *cookie_args,
         "-J",
         "--no-download",
         "--no-playlist",

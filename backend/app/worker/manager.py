@@ -72,6 +72,7 @@ def download_to_dict(download: Download) -> dict:
         "wait_for_live": download.wait_for_live,
         "release_timestamp": download.release_timestamp,
         "filename": download.filename,
+        "custom_filename": download.custom_filename,
         "filepath": download.filepath,
         "width": download.width,
         "height": download.height,
@@ -341,6 +342,7 @@ class WorkerManager:
                     fmt = job.format
                     output_path = job.output_path
                     live_from_start = job.live_from_start
+                    custom_filename = job.custom_filename
                     wait_for_live = job.wait_for_live
                     job_title = job.title
                     job_thumbnail = job.thumbnail
@@ -419,6 +421,7 @@ class WorkerManager:
                     fragment_concurrency,
                     live_from_start,
                     wait_for_live,
+                    custom_filename,
                 )
                 log_buffer.append_app("INFO", "worker", f"Job {job_id} started: {url}")
 

@@ -9,3 +9,13 @@ __pycache__/
 node_modules/
 dist/
 .DS_Store
+
+# local backups / runtime
+*.bak-*
+*.cookies.txt
+cookies*.txt
+*.db
+*.tsbuildinfo
+organize_plan.json
+organize_plan.py
+docker-compose.yaml

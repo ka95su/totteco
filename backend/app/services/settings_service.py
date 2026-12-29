@@ -1,10 +1,13 @@
 import json
 import logging
+import re
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.services.cookies_service import cookies_status
 from app.services.title_utils import is_bad_title, resolve_title, sanitize_thumbnail
 from app.db.models import Download, DownloadStatus, Setting
 
@@ -45,6 +48,7 @@ def get_settings_dict(db: Session) -> dict:
         "fragment_concurrency": int(get_setting(db, "fragment_concurrency", str(settings.fragment_concurrency))),
         "default_output_path": get_setting(db, "default_output_path", settings.default_output_path),
         "allowed_output_paths": json.loads(allowed_raw),
+        **cookies_status(),
     }
 
 
@@ -79,6 +83,81 @@ def validate_output_path(path: str, db: Session) -> str:
     return path
 
 
+_VIDEO_ID_PATTERNS = [
+    re.compile(r"(?:youtube\.com/(?:watch\?[^#]*v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{6,})"),
+    re.compile(r"bilibili\.com/video/(BV[\w]+|av\d+)"),
+    re.compile(r"(?:twitter\.com|x\.com)/[^/]+/status/(\d+)"),
+]
+
+
+def video_key(url: str) -> str:
+    """Stable key for duplicate detection across URL spellings."""
+    u = (url or "").strip()
+    for pat in _VIDEO_ID_PATTERNS:
+        m = pat.search(u)
+        if m:
+            return m.group(1)
+    parsed = urlparse(u)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    qs = parse_qs(parsed.query)
+    keep = {k: v for k, v in qs.items() if k in ("v", "p", "id")}
+    query = "&".join(f"{k}={v[0]}" for k, v in sorted(keep.items()))
+    return f"{host}{parsed.path.rstrip('/')}" + (f"?{query}" if query else "")
+
+
+def find_duplicates(db: Session, url: str) -> list[Download]:
+    key = video_key(url)
+    rows = (
+        db.query(Download)
+        .filter(Download.status != DownloadStatus.CANCELLED.value)
+        .order_by(Download.created_at.desc())
+        .all()
+    )
+    return [r for r in rows if video_key(r.url) == key]
+
+
+def sanitize_stem(name: str) -> str:
+    stem = (name or "").strip()
+    if not stem:
+        raise ValueError("ファイル名を入力してください")
+    if "/" in stem or "\\" in stem or stem in (".", ".."):
+        raise ValueError("ファイル名に / や \\ は使えません")
+    if "\x00" in stem:
+        raise ValueError("不正なファイル名です")
+    return stem
+
+
+def rename_download_file(db: Session, download: Download, new_stem: str) -> Download:
+    if download.status in (
+        DownloadStatus.DOWNLOADING.value,
+        DownloadStatus.MERGING.value,
+        DownloadStatus.QUEUED.value,
+        DownloadStatus.WAITING.value,
+        DownloadStatus.RETRYING.value,
+    ):
+        raise ValueError("ダウンロード中・待機中は名前を変更できません")
+    stem = sanitize_stem(new_stem)
+    candidates: list[Path] = []
+    if download.filepath:
+        candidates.append(Path(download.filepath))
+    if download.filename:
+        candidates.append(Path(download.output_path) / download.filename)
+    src = next((c for c in candidates if c.is_file()), None)
+    if src is None:
+        raise ValueError("ファイルが見つかりません（移動済みの可能性があります）")
+    dst = src.with_name(stem + src.suffix)
+    if dst != src and dst.exists():
+        raise ValueError(f"同名のファイルが既にあります: {dst.name}")
+    if dst != src:
+        src.rename(dst)
+    download.filepath = str(dst)
+    download.filename = dst.name
+    download.custom_filename = stem
+    db.commit()
+    db.refresh(download)
+    return download
+
+
 def create_download(
     db: Session,
     url: str,
@@ -90,6 +169,7 @@ def create_download(
     title: str | None = None,
     thumbnail: str | None = None,
     release_timestamp: int | None = None,
+    custom_filename: str | None = None,
 ) -> Download:
     cfg = get_settings_dict(db)
     resolved_path = output_path or cfg["default_output_path"]
@@ -108,6 +188,7 @@ def create_download(
         live_from_start=live_from_start,
         wait_for_live=wait_for_live,
         release_timestamp=release_timestamp,
+        custom_filename=sanitize_stem(custom_filename) if custom_filename and custom_filename.strip() else None,
         output_path=resolved_path,
         status=initial_status,
         title=resolved_title,

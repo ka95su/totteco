@@ -26,6 +26,9 @@ export const ja = {
     loadingFormats: 'フォーマットを取得中...',
     adding: '追加中...',
     startDownload: 'ダウンロード開始',
+    customFilename: 'ファイル名（任意・拡張子なし）',
+    customFilenameHint: '空欄なら動画タイトルがそのままファイル名になります',
+    duplicateWarning: '同じ動画がすでにあります',
   },
   formatGroups: {
     preset: '推奨',
@@ -73,6 +76,19 @@ export const ja = {
     defaultPath: 'デフォルト保存先',
     saving: '保存中...',
     save: '設定を保存',
+    youtubeCookies: 'YouTube cookies',
+    youtubeCookiesHint:
+      'YouTube が bot 判定する場合に使います。PC のブラウザでログインした専用アカウントから Netscape 形式の cookies.txt を書き出してアップロードしてください。',
+    youtubeCookiesWiki: '書き出し手順（yt-dlp wiki）',
+    youtubeCookiesNone: '未登録',
+    youtubeCookiesReady: '登録済み',
+    youtubeCookiesUpload: 'アップロード',
+    youtubeCookiesUploading: 'アップロード中...',
+    youtubeCookiesDelete: '削除',
+    youtubeCookiesDeleting: '削除中...',
+    bilibiliCookies: 'bilibili cookies',
+    bilibiliCookiesHint:
+      'bilibili のダウンロードが CDN に弾かれる場合に使います。PC のブラウザで bilibili にログインした状態から Netscape 形式の cookies.txt（bilibili.com 分）を書き出してアップロードしてください。',
   },
   progress: {
     downloaded: 'ダウンロード済み',
@@ -97,6 +113,9 @@ export const ja = {
   },
   common: {
     loading: '読み込み中...',
+    rename: '名前変更',
+    renameSave: '保存',
+    renameCancel: 'キャンセル',
     confirmDelete: 'ファイルを削除して履歴から消しますか？',
   },
   player: {

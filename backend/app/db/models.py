@@ -44,6 +44,7 @@ class Download(Base):
     wait_for_live: Mapped[bool] = mapped_column(Boolean, default=False)
     release_timestamp: Mapped[int | None] = mapped_column(Integer, nullable=True)
     filename: Mapped[str | None] = mapped_column(Text, nullable=True)
+    custom_filename: Mapped[str | None] = mapped_column(Text, nullable=True)
     filepath: Mapped[str | None] = mapped_column(Text, nullable=True)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)

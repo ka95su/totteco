@@ -28,8 +28,35 @@ const emit = defineEmits<{
 }>()
 
 const playerOpen = ref(false)
+const renaming = ref(false)
+const renameValue = ref('')
+const renameError = ref<string | null>(null)
+const renameSaving = ref(false)
 
 const displayTitle = computed(() => getDisplayTitle(props.download))
+const sourceUrl = computed(() => {
+  const url = props.download.url?.trim()
+  return url && /^https?:\/\//i.test(url) ? url : null
+})
+const urlCopied = ref(false)
+let urlCopiedTimer: ReturnType<typeof setTimeout> | undefined
+
+async function copySourceUrl() {
+  if (!sourceUrl.value) return
+  try {
+    await navigator.clipboard.writeText(sourceUrl.value)
+  } catch {
+    const ta = document.createElement('textarea')
+    ta.value = sourceUrl.value
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+  }
+  urlCopied.value = true
+  clearTimeout(urlCopiedTimer)
+  urlCopiedTimer = setTimeout(() => (urlCopied.value = false), 2000)
+}
 const playable = computed(() => canPlayDownload(props.download))
 const downloadable = computed(() => canDownloadFile(props.download))
 const downloadUrl = computed(() => getDownloadUrl(props.download.id))
@@ -124,6 +151,32 @@ async function retry() {
   emit('updated')
 }
 
+const canRename = computed(
+  () => props.download.status === 'COMPLETED' && !!props.download.filename
+)
+
+function startRename() {
+  const name = props.download.filename ?? ''
+  renameValue.value = name.replace(/\.[^.]+$/, '')
+  renameError.value = null
+  renaming.value = true
+}
+
+async function saveRename() {
+  if (!renameValue.value.trim()) return
+  renameSaving.value = true
+  renameError.value = null
+  try {
+    await api.renameDownload(props.download.id, renameValue.value.trim())
+    renaming.value = false
+    emit('updated')
+  } catch (e) {
+    renameError.value = e instanceof Error ? e.message : '名前変更に失敗しました'
+  } finally {
+    renameSaving.value = false
+  }
+}
+
 async function deleteFile() {
   if (!confirm(ja.common.confirmDelete)) return
   await api.deleteFile(props.download.id)
@@ -139,6 +192,7 @@ async function deleteFile() {
         v-if="download.thumbnail"
         :src="download.thumbnail"
         alt=""
+        referrerpolicy="no-referrer"
         class="h-16 w-28 shrink-0 rounded object-cover"
         :class="{ 'cursor-pointer ring-emerald-500/50 hover:ring-2': playable }"
         @click="openPlayer"
@@ -163,6 +217,25 @@ async function deleteFile() {
         <p v-if="showFormat && download.format_label" class="mt-1 text-xs text-slate-500">
           {{ download.format_label }}
         </p>
+
+        <div v-if="sourceUrl" class="mt-1 flex min-w-0 items-center gap-2 text-xs">
+          <a
+            :href="sourceUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            :title="sourceUrl"
+            class="min-w-0 truncate text-sky-400 hover:text-sky-300 hover:underline"
+          >
+            {{ sourceUrl }}
+          </a>
+          <button
+            type="button"
+            class="shrink-0 rounded border border-slate-700 px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            @click="copySourceUrl"
+          >
+            {{ urlCopied ? 'コピー済み' : 'コピー' }}
+          </button>
+        </div>
 
         <div class="mt-2 flex flex-wrap items-center gap-2">
           <RouterLink
@@ -202,12 +275,43 @@ async function deleteFile() {
             Retry
           </button>
           <button
+            v-if="canRename && !renaming"
+            :class="[actionButtonClass, 'border-slate-600 hover:bg-slate-800']"
+            @click="startRename"
+          >
+            {{ ja.common.rename }}
+          </button>
+          <button
             v-if="canDelete"
             :class="[actionButtonClass, 'border-red-800 text-red-400 hover:bg-red-950']"
             @click="deleteFile"
           >
             Delete
           </button>
+        </div>
+
+        <div v-if="renaming" class="mt-2 flex flex-wrap items-center gap-2">
+          <input
+            v-model="renameValue"
+            type="text"
+            class="min-w-0 flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+            @keyup.enter="saveRename"
+            @keyup.esc="renaming = false"
+          />
+          <button
+            :class="[actionButtonClass, 'border-emerald-700 text-emerald-400 hover:bg-emerald-950 disabled:opacity-50']"
+            :disabled="renameSaving"
+            @click="saveRename"
+          >
+            {{ ja.common.renameSave }}
+          </button>
+          <button
+            :class="[actionButtonClass, 'border-slate-600 hover:bg-slate-800']"
+            @click="renaming = false"
+          >
+            {{ ja.common.renameCancel }}
+          </button>
+          <p v-if="renameError" class="w-full text-xs text-red-400">{{ renameError }}</p>
         </div>
 
         <div v-if="showProgress" class="mt-3">

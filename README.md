@@ -250,6 +250,17 @@ docker compose build --no-cache backend
 docker compose up -d backend
 ```
 
+## YouTube cookies（bot 判定対策）
+
+YouTube が `Sign in to confirm you're not a bot` を返す場合、設定画面から Netscape 形式の `cookies.txt` をアップロードします。ファイルは `/data/youtube.cookies.txt` に保存され、既存の `data` ボリュームと同じ場所に残ります。
+
+1. PC の Chrome で **ダウンロード専用の Google アカウント** で YouTube にログインする
+2. [Exporting YouTube cookies](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies) に従い Netscape `cookies.txt` を保存する
+3. Totteco の **設定** でアップロードする
+4. 同じエラーが再発したら cookies が失効しているので、再エクスポートして上書きする
+
+cookies は Google セッションを含むため、メインアカウントではなく専用アカウントを推奨します。Totteco は認証のない LAN 利用を前提としています。
+
 ## セキュリティ
 
 - Web UI / API に **認証はありません**。信頼できるネットワーク内での利用を前提としています

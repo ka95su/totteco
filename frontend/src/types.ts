@@ -16,6 +16,7 @@ export interface Download {
   release_timestamp?: number | null
   filename: string | null
   filepath: string | null
+  custom_filename?: string | null
   width?: number | null
   height?: number | null
   vcodec?: string | null
@@ -32,11 +33,20 @@ export interface Download {
   completed_at: string | null
 }
 
+export interface DuplicateCheck {
+  exists: boolean
+  downloads: Download[]
+}
+
 export interface AppSettings {
   max_concurrent_jobs: number
   fragment_concurrency: number
   default_output_path: string
   allowed_output_paths: string[]
+  youtube_cookies_uploaded: boolean
+  youtube_cookies_updated_at: string | null
+  bilibili_cookies_uploaded: boolean
+  bilibili_cookies_updated_at: string | null
 }
 
 export interface FormatOption {

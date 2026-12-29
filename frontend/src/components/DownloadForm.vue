@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import { ja } from '../i18n/ja'
 import type { AppSettings, Download, FormatOption, PreviewResponse } from '../types'
 import { formatStartsIn } from '../utils/schedule'
+import { defaultFormatIdForUrl } from '../utils/url'
 
 const props = defineProps<{
   settings: AppSettings | null
@@ -14,7 +15,9 @@ const emit = defineEmits<{
 }>()
 
 const url = ref('')
-const selectedFormatId = ref('preset_1080')
+const customFilename = ref('')
+const duplicates = ref<Download[]>([])
+const selectedFormatId = ref(defaultFormatIdForUrl(''))
 const outputPath = ref('')
 const liveFromStart = ref(false)
 const waitForLive = ref(true)
@@ -100,24 +103,28 @@ let previewTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(url, (val) => {
   preview.value = null
+  duplicates.value = []
   if (previewTimer) clearTimeout(previewTimer)
   if (!val.trim()) {
-    selectedFormatId.value = 'preset_1080'
+    selectedFormatId.value = defaultFormatIdForUrl('')
     liveFromStart.value = false
     waitForLive.value = true
     return
   }
+  selectedFormatId.value = defaultFormatIdForUrl(val)
   previewTimer = setTimeout(async () => {
     previewLoading.value = true
     error.value = null
     try {
+      api.checkDuplicate(val.trim()).then((r) => { duplicates.value = r.downloads }).catch(() => {})
       const data = await api.fetchPreview(val.trim())
       preview.value = data
-      selectedFormatId.value = 'preset_1080'
+      selectedFormatId.value = defaultFormatIdForUrl(val)
       liveFromStart.value = data.is_live
       waitForLive.value = data.live_status === 'is_upcoming'
     } catch {
       preview.value = null
+      selectedFormatId.value = defaultFormatIdForUrl(val)
     } finally {
       previewLoading.value = false
     }
@@ -142,10 +149,13 @@ async function submit() {
       title: preview.value?.title ?? undefined,
       thumbnail: preview.value?.thumbnail ?? undefined,
       release_timestamp: preview.value?.release_timestamp ?? undefined,
+      custom_filename: customFilename.value.trim() || undefined,
     })
     url.value = ''
+    customFilename.value = ''
+    duplicates.value = []
     preview.value = null
-    selectedFormatId.value = 'preset_1080'
+    selectedFormatId.value = defaultFormatIdForUrl('')
     liveFromStart.value = false
     waitForLive.value = true
     emit('created', job)
@@ -169,6 +179,7 @@ async function submit() {
         v-if="preview?.thumbnail"
         :src="preview.thumbnail"
         alt=""
+        referrerpolicy="no-referrer"
         class="h-14 w-24 shrink-0 rounded object-cover"
       />
       <div>
@@ -195,6 +206,28 @@ async function submit() {
         />
       </div>
 
+      <div
+        v-if="duplicates.length"
+        class="rounded-lg border border-amber-900/50 bg-amber-950/30 p-3 text-sm text-amber-300"
+      >
+        <p class="font-medium">⚠ {{ ja.form.duplicateWarning }}（{{ duplicates.length }}件）</p>
+        <ul class="mt-1 space-y-0.5 text-xs text-amber-200/80">
+          <li v-for="d in duplicates" :key="d.id" class="truncate">
+            #{{ d.id }} {{ d.filename || d.title || d.url }}（{{ d.status }}）
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <label class="mb-1 block text-sm text-slate-400">{{ ja.form.customFilename }}</label>
+        <input
+          v-model="customFilename"
+          type="text"
+          :placeholder="ja.form.customFilenameHint"
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-base outline-none focus:border-emerald-500"
+        />
+      </div>
+
       <div class="grid gap-4 sm:grid-cols-2">
         <div>
           <label class="mb-1 block text-sm text-slate-400">{{ ja.form.format }}</label>
@@ -203,7 +236,7 @@ async function submit() {
             :disabled="previewLoading"
             class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-emerald-500 disabled:opacity-60"
           >
-            <option v-if="previewLoading" value="preset_1080">{{ ja.form.loadingFormats }}</option>
+            <option v-if="previewLoading" :value="selectedFormatId">{{ ja.form.loadingFormats }}</option>
             <optgroup v-if="groupedFormats.preset.length" :label="ja.formatGroups.preset">
               <option v-for="opt in groupedFormats.preset" :key="opt.format_id" :value="opt.format_id">
                 {{ opt.label }}

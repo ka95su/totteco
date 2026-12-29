@@ -13,6 +13,7 @@ class DownloadCreate(BaseModel):
     title: str | None = None
     thumbnail: str | None = None
     release_timestamp: int | None = None
+    custom_filename: str | None = None
 
 
 class DownloadResponse(BaseModel):
@@ -33,6 +34,7 @@ class DownloadResponse(BaseModel):
     release_timestamp: int | None = None
     filename: str | None
     filepath: str | None
+    custom_filename: str | None = None
     width: int | None = None
     height: int | None = None
     vcodec: str | None = None
@@ -49,6 +51,15 @@ class DownloadResponse(BaseModel):
     completed_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+
+class RenameRequest(BaseModel):
+    filename: str = Field(..., min_length=1)
+
+
+class DuplicateCheckResponse(BaseModel):
+    exists: bool
+    downloads: list[DownloadResponse]
 
 
 class MetadataRequest(BaseModel):
@@ -88,6 +99,10 @@ class SettingsResponse(BaseModel):
     fragment_concurrency: int
     default_output_path: str
     allowed_output_paths: list[str]
+    youtube_cookies_uploaded: bool = False
+    youtube_cookies_updated_at: str | None = None
+    bilibili_cookies_uploaded: bool = False
+    bilibili_cookies_updated_at: str | None = None
 
 
 class SettingsUpdate(BaseModel):
