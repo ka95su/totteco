@@ -116,6 +116,10 @@ class WorkerManager:
         self._wait_last_check: dict[int, float] = {}
         self._wait_release_ts: dict[int, int] = {}
 
+    @property
+    def has_active_jobs(self) -> bool:
+        return self._active_count > 0 or bool(self._running_tasks)
+
     def configure(self, max_jobs: int) -> None:
         if self._semaphore is None or max_jobs != self._max_jobs:
             self._max_jobs = max_jobs

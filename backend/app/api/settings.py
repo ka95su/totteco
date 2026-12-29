@@ -10,6 +10,7 @@ from app.services.cookies_service import (
     save_youtube_cookies,
 )
 from app.services.settings_service import get_settings_dict, update_settings
+from app.services.ytdlp_updater import get_ytdlp_version, update_ytdlp
 from app.worker.manager import worker_manager
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -64,3 +65,23 @@ async def upload_bilibili_cookies(file: UploadFile = File(...), db: Session = De
 def delete_bilibili_cookies_endpoint(db: Session = Depends(get_db)):
     delete_cookies("bilibili")
     return get_settings_dict(db)
+
+
+@router.get("/ytdlp")
+def get_ytdlp_endpoint():
+    return {"version": get_ytdlp_version(), "active_jobs": worker_manager.has_active_jobs}
+
+
+@router.post("/ytdlp/update")
+async def update_ytdlp_endpoint():
+    if worker_manager.has_active_jobs:
+        raise HTTPException(
+            status_code=409,
+            detail="ダウンロード実行中はyt-dlpを更新できません。完了後に試してください",
+        )
+    import asyncio
+
+    try:
+        return await asyncio.to_thread(update_ytdlp)
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e

@@ -59,8 +59,40 @@ const cookieState = ref<Record<CookieService, { uploading: boolean; deleting: bo
 })
 const fileInputs = ref<Record<string, HTMLInputElement | null>>({})
 
+const ytdlpVersion = ref<string | null>(null)
+const ytdlpUpdating = ref(false)
+const ytdlpMessage = ref<string | null>(null)
+const ytdlpError = ref<string | null>(null)
+
+async function loadYtdlp() {
+  try {
+    const info = await api.getYtdlp()
+    ytdlpVersion.value = info.version
+  } catch {
+    ytdlpVersion.value = null
+  }
+}
+
+async function updateYtdlp() {
+  ytdlpUpdating.value = true
+  ytdlpMessage.value = null
+  ytdlpError.value = null
+  try {
+    const result = await api.updateYtdlp()
+    ytdlpVersion.value = result.after
+    ytdlpMessage.value = result.updated
+      ? `${result.before} → ${result.after}`
+      : `${ja.settings.ytdlpAlreadyLatest}（${result.after}）`
+  } catch (e) {
+    ytdlpError.value = e instanceof Error ? e.message : 'Failed to update yt-dlp'
+  } finally {
+    ytdlpUpdating.value = false
+  }
+}
+
 onMounted(() => {
   if (props.settings) applySettings(props.settings)
+  loadYtdlp()
 })
 
 watch(
@@ -182,6 +214,25 @@ async function deleteCookies(service: CookieServiceConfig) {
           {{ saving ? ja.settings.saving : ja.settings.save }}
         </button>
       </form>
+    </div>
+
+    <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4 sm:p-6">
+      <h3 class="mb-2 text-lg font-semibold">{{ ja.settings.ytdlp }}</h3>
+      <p class="mb-3 text-sm text-slate-400">{{ ja.settings.ytdlpHint }}</p>
+      <p class="mb-4 text-sm">
+        {{ ja.settings.ytdlpVersion }}:
+        <span class="font-mono text-emerald-400">{{ ytdlpVersion ?? '...' }}</span>
+      </p>
+      <button
+        type="button"
+        :disabled="ytdlpUpdating"
+        class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium hover:bg-emerald-500 disabled:opacity-50"
+        @click="updateYtdlp"
+      >
+        {{ ytdlpUpdating ? ja.settings.ytdlpUpdating : ja.settings.ytdlpUpdate }}
+      </button>
+      <p v-if="ytdlpMessage" class="mt-3 text-sm text-emerald-400">{{ ytdlpMessage }}</p>
+      <p v-if="ytdlpError" class="mt-3 text-sm text-red-400">{{ ytdlpError }}</p>
     </div>
 
     <div

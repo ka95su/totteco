@@ -80,3 +80,14 @@ export interface LogEntry {
   message: string
   job_id?: number | null
 }
+
+export interface YtdlpInfo {
+  version: string
+  active_jobs: boolean
+}
+
+export interface YtdlpUpdateResult {
+  before: string
+  after: string
+  updated: boolean
+}

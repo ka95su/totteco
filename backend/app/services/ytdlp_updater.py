@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import subprocess
+import threading
 
 from app.config import settings
 
@@ -50,3 +51,33 @@ async def update_ytdlp_on_startup() -> None:
         await asyncio.to_thread(_pip_upgrade_ytdlp)
     except Exception as e:
         logger.warning("yt-dlp startup update error (continuing): %s", e)
+
+
+_update_lock = threading.Lock()
+
+
+def get_ytdlp_version() -> str:
+    return _get_ytdlp_version()
+
+
+def update_ytdlp() -> dict:
+    """Run pip upgrade; returns before/after versions. Raises RuntimeError on failure."""
+    if not _update_lock.acquire(blocking=False):
+        raise RuntimeError("yt-dlp update already in progress")
+    try:
+        before = _get_ytdlp_version()
+        result = subprocess.run(
+            ["pip", "install", "-U", "yt-dlp[default]"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        after = _get_ytdlp_version()
+        if result.returncode != 0:
+            raise RuntimeError(
+                (result.stderr.strip() or result.stdout.strip() or "pip install failed")[-500:]
+            )
+        logger.info("yt-dlp updated via UI: %s -> %s", before, after)
+        return {"before": before, "after": after, "updated": before != after}
+    finally:
+        _update_lock.release()

@@ -1,4 +1,4 @@
-import type { AppSettings, Download, DuplicateCheck, LogEntry, PreviewResponse } from '../types'
+import type { AppSettings, Download, DuplicateCheck, LogEntry, PreviewResponse, YtdlpInfo, YtdlpUpdateResult } from '../types'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -60,6 +60,10 @@ export const api = {
     request<void>(`/api/downloads/${id}/file`, { method: 'DELETE' }),
 
   getSettings: () => request<AppSettings>('/api/settings'),
+
+  getYtdlp: () => request<YtdlpInfo>('/api/settings/ytdlp'),
+
+  updateYtdlp: () => request<YtdlpUpdateResult>('/api/settings/ytdlp/update', { method: 'POST' }),
 
   updateSettings: (body: Partial<AppSettings>) =>
     request<AppSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(body) }),

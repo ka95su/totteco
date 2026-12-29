@@ -87,6 +87,12 @@ export const ja = {
     youtubeCookiesDelete: '削除',
     youtubeCookiesDeleting: '削除中...',
     bilibiliCookies: 'bilibili cookies',
+    ytdlp: 'yt-dlp',
+    ytdlpHint: '動画サイトの仕様変更でダウンロードできなくなったときは、まずyt-dlpの更新を試してください。ダウンロード実行中は更新できません。',
+    ytdlpVersion: '現在のバージョン',
+    ytdlpUpdate: 'yt-dlpを更新',
+    ytdlpUpdating: '更新中...',
+    ytdlpAlreadyLatest: 'すでに最新です',
     bilibiliCookiesHint:
       'bilibili のダウンロードが CDN に弾かれる場合に使います。PC のブラウザで bilibili にログインした状態から Netscape 形式の cookies.txt（bilibili.com 分）を書き出してアップロードしてください。',
   },
