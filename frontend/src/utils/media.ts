@@ -27,3 +27,12 @@ export function canDownloadFile(download: Download): boolean {
 export function getDownloadUrl(id: number): string {
   return `/api/downloads/${id}/media`
 }
+
+export async function checkMediaExists(id: number): Promise<boolean> {
+  try {
+    const res = await fetch(getDownloadUrl(id), { method: 'HEAD' })
+    return res.ok
+  } catch {
+    return true
+  }
+}

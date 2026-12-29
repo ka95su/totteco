@@ -126,6 +126,7 @@ export const ja = {
     back: '戻る',
     unavailable: '再生できません（ファイルが見つかりません）',
     unsupported: 'このブラウザでは再生できない形式です',
+    notFound: 'ファイルが見つかりません（移動または削除されています）',
   },
 } as const
 

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { ja } from '../i18n/ja'
 import type { Download } from '../types'
-import { getMediaKind } from '../utils/media'
+import { checkMediaExists, getMediaKind } from '../utils/media'
 import { getDisplayTitle } from '../utils/title'
 
 const route = useRoute()
@@ -13,6 +13,7 @@ const download = ref<Download | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const mediaError = ref(false)
+const mediaNotFound = ref(false)
 
 const mediaUrl = computed(() =>
   download.value ? api.getMediaUrl(download.value.id) : ''
@@ -29,6 +30,7 @@ onMounted(async () => {
   }
   try {
     download.value = await api.getDownload(id)
+    if (!(await checkMediaExists(id))) mediaNotFound.value = true
   } catch (e) {
     error.value = e instanceof Error ? e.message : ja.player.unavailable
   } finally {
@@ -64,6 +66,7 @@ function onMediaError() {
     <main class="flex flex-1 flex-col items-center justify-center p-4">
       <p v-if="loading" class="text-slate-400">{{ ja.common.loading }}</p>
       <p v-else-if="error" class="text-red-400">{{ error }}</p>
+      <p v-else-if="mediaNotFound" class="text-red-400">{{ ja.player.notFound }}</p>
       <p v-else-if="mediaError" class="text-red-400">{{ ja.player.unsupported }}</p>
 
       <video
