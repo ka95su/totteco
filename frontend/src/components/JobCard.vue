@@ -93,6 +93,25 @@ const completedAtLabel = computed(() => {
 
 const isWaiting = computed(() => props.download.status === 'WAITING')
 
+const isRetryWait = computed(() => props.download.status === 'RETRY_WAIT')
+
+const retryWaitLine = computed(() => {
+  if (!isRetryWait.value) return null
+  const count = props.download.auto_retry_count ?? 0
+  const max = props.download.auto_retry_max ?? 5
+  const next = props.download.next_retry_at
+    ? new Date(props.download.next_retry_at).toLocaleString('ja-JP', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null
+  return next
+    ? `自動リトライ ${count}/${max} 回目を ${next} に実行予定（途中ファイルから再開）`
+    : `自動リトライ ${count}/${max} 回目を実行予定（途中ファイルから再開）`
+})
+
 const waitingInfoLine = computed(() => {
   if (!isWaiting.value) return null
   return formatStartsIn(props.download.release_timestamp) ?? ja.form.waitingForRelease
@@ -105,11 +124,13 @@ const showErrorMessage = computed(
 )
 
 const canViewLogs = computed(() =>
-  ['DOWNLOADING', 'MERGING', 'FAILED', 'CANCEL_REQUESTED'].includes(props.download.status)
+  ['DOWNLOADING', 'MERGING', 'FAILED', 'CANCEL_REQUESTED', 'RETRY_WAIT'].includes(
+    props.download.status
+  )
 )
 
 const canCancel = computed(() =>
-  ['QUEUED', 'WAITING', 'DOWNLOADING', 'MERGING', 'CANCEL_REQUESTED'].includes(
+  ['QUEUED', 'WAITING', 'DOWNLOADING', 'MERGING', 'CANCEL_REQUESTED', 'RETRY_WAIT', 'RETRYING'].includes(
     props.download.status
   )
 )
@@ -119,7 +140,7 @@ const canDelete = computed(() =>
 )
 
 const canRetry = computed(() =>
-  ['FAILED', 'CANCELLED'].includes(props.download.status)
+  ['FAILED', 'CANCELLED', 'RETRY_WAIT'].includes(props.download.status)
 )
 
 const indeterminateProgress = computed(
@@ -211,6 +232,9 @@ async function deleteFile() {
         <p v-if="waitingInfoLine" class="mt-1 text-xs text-slate-400">
           {{ waitingInfoLine }}
         </p>
+        <p v-if="retryWaitLine" class="mt-1 text-xs text-amber-400">
+          {{ retryWaitLine }}
+        </p>
         <p v-if="mediaFactsLine" class="mt-1 text-xs text-slate-400">
           {{ mediaFactsLine }}
         </p>
@@ -272,7 +296,7 @@ async function deleteFile() {
             :class="[actionButtonClass, 'border-emerald-700 text-emerald-400 hover:bg-emerald-950']"
             @click="retry"
           >
-            Retry
+            {{ isRetryWait ? '今すぐリトライ' : 'Retry' }}
           </button>
           <button
             v-if="canRename && !renaming"

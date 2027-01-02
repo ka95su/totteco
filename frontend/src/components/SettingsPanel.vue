@@ -14,6 +14,8 @@ const emit = defineEmits<{
 
 const maxJobs = ref(2)
 const fragmentConcurrency = ref(1)
+const autoRetryEnabled = ref(true)
+const autoRetryMax = ref(5)
 const defaultPath = ref('/downloads')
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -105,6 +107,8 @@ watch(
 function applySettings(s: AppSettings) {
   maxJobs.value = s.max_concurrent_jobs
   fragmentConcurrency.value = s.fragment_concurrency
+  autoRetryEnabled.value = s.auto_retry_enabled ?? true
+  autoRetryMax.value = s.auto_retry_max ?? 5
   defaultPath.value = s.default_output_path
 }
 
@@ -120,6 +124,8 @@ async function save() {
     await api.updateSettings({
       max_concurrent_jobs: maxJobs.value,
       fragment_concurrency: fragmentConcurrency.value,
+      auto_retry_enabled: autoRetryEnabled.value,
+      auto_retry_max: autoRetryMax.value,
       default_output_path: defaultPath.value,
     })
     emit('updated')
@@ -191,6 +197,31 @@ async function deleteCookies(service: CookieServiceConfig) {
             />
           </div>
         </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-slate-300">
+              <input
+                v-model="autoRetryEnabled"
+                type="checkbox"
+                class="h-4 w-4 accent-emerald-500"
+              />
+              {{ ja.settings.autoRetryEnabled }}
+            </label>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-slate-400">{{ ja.settings.autoRetryMax }}</label>
+            <input
+              v-model.number="autoRetryMax"
+              type="number"
+              min="0"
+              max="20"
+              :disabled="!autoRetryEnabled"
+              class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 outline-none focus:border-emerald-500 disabled:opacity-50"
+            />
+          </div>
+        </div>
+        <p class="text-xs text-slate-500">{{ ja.settings.autoRetryHint }}</p>
 
         <div>
           <label class="mb-1 block text-sm text-slate-400">{{ ja.settings.defaultPath }}</label>

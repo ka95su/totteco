@@ -58,6 +58,12 @@ export const STATUS_CONFIG: Record<string, StatusConfig> = {
     bgClass: 'bg-amber-400/10',
     icon: 'refresh',
   },
+  RETRY_WAIT: {
+    label: ja.status.RETRY_WAIT,
+    textClass: 'text-amber-400',
+    bgClass: 'bg-amber-400/10',
+    icon: 'refresh',
+  },
   CANCEL_REQUESTED: {
     label: ja.status.CANCEL_REQUESTED,
     textClass: 'text-slate-400',
@@ -83,6 +89,7 @@ export const ACTIVE_STATUSES = new Set([
   'QUEUED',
   'WAITING',
   'RETRYING',
+  'RETRY_WAIT',
   'CANCEL_REQUESTED',
 ])
 

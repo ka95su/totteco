@@ -2,14 +2,16 @@ import asyncio
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.db.models import Download, DownloadStatus
 from app.db.session import SessionLocal
 from app.services.downloader import (
     YtdlpRunner,
+    auto_retry_delay_minutes,
     build_ytdlp_command,
     fetch_preview,
+    is_retryable_network_error,
     is_upcoming_availability_error,
     update_download_in_db,
 )
@@ -54,6 +56,14 @@ class EventBroadcaster:
 broadcaster = EventBroadcaster()
 
 
+def _iso_utc(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
 def download_to_dict(download: Download) -> dict:
     return {
         "id": download.id,
@@ -85,9 +95,12 @@ def download_to_dict(download: Download) -> dict:
         "output_path": download.output_path,
         "error_message": download.error_message,
         "retry_count": download.retry_count,
-        "created_at": download.created_at.isoformat() if download.created_at else None,
-        "started_at": download.started_at.isoformat() if download.started_at else None,
-        "completed_at": download.completed_at.isoformat() if download.completed_at else None,
+        "auto_retry_count": download.auto_retry_count or 0,
+        "auto_retry_max": download.auto_retry_max if download.auto_retry_max is not None else 5,
+        "next_retry_at": _iso_utc(download.next_retry_at),
+        "created_at": _iso_utc(download.created_at),
+        "started_at": _iso_utc(download.started_at),
+        "completed_at": _iso_utc(download.completed_at),
     }
 
 
@@ -151,11 +164,19 @@ class WorkerManager:
             cfg = get_settings_dict(db)
             self.configure(cfg["max_concurrent_jobs"])
 
+            now = datetime.now(timezone.utc)
             queued = (
                 db.query(Download)
                 .filter(
                     Download.status.in_(
                         [DownloadStatus.QUEUED.value, DownloadStatus.RETRYING.value]
+                    )
+                    | (
+                        (Download.status == DownloadStatus.RETRY_WAIT.value)
+                        & (
+                            Download.next_retry_at.is_(None)
+                            | (Download.next_retry_at <= now)
+                        )
                     )
                 )
                 .order_by(Download.created_at.asc())
@@ -187,6 +208,7 @@ class WorkerManager:
                     runner.terminate()
                 elif job.status == DownloadStatus.CANCEL_REQUESTED.value:
                     job.status = DownloadStatus.CANCELLED.value
+                    job.next_retry_at = None
                     job.completed_at = datetime.now(timezone.utc)
                     db.commit()
                     await notify_job_updated(job)
@@ -323,6 +345,40 @@ class WorkerManager:
             finally:
                 db.close()
 
+    def _fail_or_schedule_retry(self, db, job: Download, output: str | None, code: int | None = None) -> None:
+        """Mark FAILED, or schedule a finite auto-retry for network errors.
+
+        Mutates `job` in the caller's session; caller commits.
+        """
+        cfg = get_settings_dict(db)
+        max_retries = cfg["auto_retry_max"] if cfg["auto_retry_enabled"] else 0
+        job.auto_retry_max = cfg["auto_retry_max"]
+        error_text = output[-500:] if output else f"yt-dlp exited with code {code}"
+        if (
+            max_retries > 0
+            and (job.auto_retry_count or 0) < max_retries
+            and is_retryable_network_error(output)
+        ):
+            delay = auto_retry_delay_minutes(job.auto_retry_count or 0)
+            job.auto_retry_count = (job.auto_retry_count or 0) + 1
+            job.status = DownloadStatus.RETRY_WAIT.value
+            job.next_retry_at = datetime.now(timezone.utc) + timedelta(minutes=delay)
+            job.error_message = error_text
+            job.completed_at = None
+            job.speed = 0.0
+            job.eta = None
+            log_buffer.append_app(
+                "WARNING",
+                "worker",
+                f"Job {job.id} network error — auto-retry "
+                f"{job.auto_retry_count}/{max_retries} in {delay} min",
+            )
+        else:
+            job.status = DownloadStatus.FAILED.value
+            job.next_retry_at = None
+            job.error_message = error_text
+            job.completed_at = datetime.now(timezone.utc)
+
     async def _process_job(self, job_id: int, fragment_concurrency: int) -> None:
         assert self._semaphore is not None
         try:
@@ -333,10 +389,14 @@ class WorkerManager:
                     if not job or job.status not in (
                         DownloadStatus.QUEUED.value,
                         DownloadStatus.RETRYING.value,
+                        DownloadStatus.RETRY_WAIT.value,
                     ):
                         return
 
                     job.status = DownloadStatus.DOWNLOADING.value
+                    job.next_retry_at = None
+                    job.speed = 0.0
+                    job.eta = None
                     job.started_at = datetime.now(timezone.utc)
                     db.commit()
                     db.refresh(job)
@@ -444,10 +504,14 @@ class WorkerManager:
 
                     if job.status == DownloadStatus.CANCEL_REQUESTED.value or runner._cancelled:
                         job.status = DownloadStatus.CANCELLED.value
+                        job.next_retry_at = None
                         job.completed_at = datetime.now(timezone.utc)
                     elif code == 0:
                         job.status = DownloadStatus.COMPLETED.value
                         job.progress = 100.0
+                        job.error_message = None
+                        job.auto_retry_count = 0
+                        job.next_retry_at = None
                         job.completed_at = datetime.now(timezone.utc)
                         if runner.filepath:
                             from pathlib import Path
@@ -517,9 +581,7 @@ class WorkerManager:
                                 job_id,
                             )
                     else:
-                        job.status = DownloadStatus.FAILED.value
-                        job.error_message = output[-500:] if output else f"yt-dlp exited with code {code}"
-                        job.completed_at = datetime.now(timezone.utc)
+                        self._fail_or_schedule_retry(db, job, output, code)
 
                     db.commit()
                     db.refresh(job)
@@ -537,6 +599,13 @@ class WorkerManager:
                             "worker",
                             f"Job {job_id} failed: {job.error_message or 'unknown error'}",
                         )
+                    elif job.status == DownloadStatus.RETRY_WAIT.value:
+                        log_buffer.append_app(
+                            "WARNING",
+                            "worker",
+                            f"Job {job_id} waiting for auto-retry "
+                            f"({job.auto_retry_count}/{job.auto_retry_max})",
+                        )
                     elif job.status == DownloadStatus.CANCELLED.value:
                         log_buffer.append_app("INFO", "worker", f"Job {job_id} cancelled")
                     await notify_job_updated(job)
@@ -545,14 +614,20 @@ class WorkerManager:
         except Exception as e:
             logger.exception("Job %s failed", job_id)
             log_buffer.append_app("ERROR", "worker", f"Job {job_id} exception: {e}")
-            updated = update_download_in_db(
-                job_id,
-                status=DownloadStatus.FAILED.value,
-                error_message=str(e),
-                completed_at=datetime.now(timezone.utc),
-            )
-            if updated:
-                await notify_job_updated(updated)
+            db = SessionLocal()
+            try:
+                job = db.get(Download, job_id)
+                if job and job.status not in (
+                    DownloadStatus.CANCELLED.value,
+                    DownloadStatus.CANCEL_REQUESTED.value,
+                    DownloadStatus.COMPLETED.value,
+                ):
+                    self._fail_or_schedule_retry(db, job, str(e))
+                    db.commit()
+                    db.refresh(job)
+                    await notify_job_updated(job)
+            finally:
+                db.close()
         finally:
             self._runners.pop(job_id, None)
             self._running_tasks.pop(job_id, None)

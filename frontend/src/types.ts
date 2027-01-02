@@ -28,6 +28,9 @@ export interface Download {
   output_path: string
   error_message: string | null
   retry_count: number
+  auto_retry_count?: number
+  auto_retry_max?: number
+  next_retry_at?: string | null
   created_at: string
   started_at: string | null
   completed_at: string | null
@@ -41,6 +44,8 @@ export interface DuplicateCheck {
 export interface AppSettings {
   max_concurrent_jobs: number
   fragment_concurrency: number
+  auto_retry_enabled: boolean
+  auto_retry_max: number
   default_output_path: string
   allowed_output_paths: string[]
   youtube_cookies_uploaded: boolean

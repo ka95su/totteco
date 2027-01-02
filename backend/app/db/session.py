@@ -32,6 +32,9 @@ def migrate_db() -> None:
         "vbr": "ALTER TABLE downloads ADD COLUMN vbr FLOAT",
         "abr": "ALTER TABLE downloads ADD COLUMN abr FLOAT",
         "tbr": "ALTER TABLE downloads ADD COLUMN tbr FLOAT",
+        "auto_retry_count": "ALTER TABLE downloads ADD COLUMN auto_retry_count INTEGER DEFAULT 0",
+        "auto_retry_max": "ALTER TABLE downloads ADD COLUMN auto_retry_max INTEGER DEFAULT 5",
+        "next_retry_at": "ALTER TABLE downloads ADD COLUMN next_retry_at DATETIME",
     }
     with engine.begin() as conn:
         for name, sql in alterations.items():

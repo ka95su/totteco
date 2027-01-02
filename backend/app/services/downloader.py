@@ -46,6 +46,52 @@ def is_upcoming_availability_error(text: str | None) -> bool:
         return False
     return bool(UPCOMING_ERROR_RE.search(text))
 
+
+# Errors that will not fix themselves by waiting: never auto-retry these,
+# even if the output also mentions a connection problem somewhere.
+PERMANENT_ERROR_RE = re.compile(
+    r"video unavailable|this video is unavailable|video has been removed|"
+    r"this video is private|private video|members[- ]only|"
+    r"not available in your country|not made this video available in your country|"
+    r"geo[- ]?restrict|region[- ]?restrict|requested format is not available|"
+    r"no video formats found|unsupported url|sign in to confirm your age|"
+    r"age[- ]restricted|login required|please log in|copyright|"
+    r"account associated with this video has been terminated|"
+    r"this live stream recording is not available|"
+    r"http error 40[0134]\b|http error 410\b",
+    re.IGNORECASE,
+)
+
+# Transient network / CDN failures worth retrying after a backoff.
+RETRYABLE_ERROR_RE = re.compile(
+    r"broken ?pipe|connection (?:broken|reset|aborted|refused|closed)|"
+    r"remote end closed|eof occurred|incomplete ?read|chunked encoding|"
+    r"timed? ?out|timeout|temporary failure|name or service not known|"
+    r"network is unreachable|no route to host|ssl.*(?:eof|timeout)|"
+    r"read operation timed out|giving up after \d+ retries|"
+    r"http error (?:408|429|5\d\d|567)\b|"
+    r"unable to download (?:video data|webpage).*?(?:timed|connection|eof)|"
+    r"the read operation timed out|connection to .* timed out",
+    re.IGNORECASE | re.DOTALL,
+)
+
+# Backoff before auto-retry #1, #2, ... (minutes). Capped at the last value.
+AUTO_RETRY_BACKOFF_MINUTES = (5, 15, 30, 60)
+
+
+def is_retryable_network_error(text: str | None) -> bool:
+    if not text:
+        return False
+    if PERMANENT_ERROR_RE.search(text):
+        return False
+    return bool(RETRYABLE_ERROR_RE.search(text))
+
+
+def auto_retry_delay_minutes(auto_retry_count: int) -> int:
+    """Delay before the next auto-retry; auto_retry_count is retries already scheduled."""
+    idx = min(max(auto_retry_count, 0), len(AUTO_RETRY_BACKOFF_MINUTES) - 1)
+    return AUTO_RETRY_BACKOFF_MINUTES[idx]
+
 PRESETS = [
     {
         "format_id": "preset_1080",
@@ -393,6 +439,20 @@ def build_ytdlp_command(
         str(fragment_concurrency),
         "--no-keep-fragments",
         "--abort-on-error",
+        # Resume partial (.part) files on retry instead of starting over.
+        "--continue",
+        # Finite but stronger in-process retries for flaky CDNs; the job-level
+        # auto-retry with backoff handles longer outages.
+        "--retries",
+        "20",
+        "--fragment-retries",
+        "20",
+        "--retry-sleep",
+        "http:exp=1:30",
+        "--retry-sleep",
+        "fragment:exp=1:30",
+        "--retry-sleep",
+        "extractor:exp=1:30",
     ]
 
     if fmt == "audio_mp3":

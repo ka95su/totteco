@@ -22,7 +22,7 @@ const downloading = computed(() =>
   )
 )
 const queued = computed(() =>
-  downloads.value.filter((d) => ['QUEUED', 'WAITING', 'RETRYING'].includes(d.status))
+  downloads.value.filter((d) => ['QUEUED', 'WAITING', 'RETRYING', 'RETRY_WAIT'].includes(d.status))
 )
 const recentFinished = computed(() =>
   downloads.value

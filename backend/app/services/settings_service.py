@@ -26,6 +26,8 @@ def init_settings(db: Session) -> None:
     defaults = {
         "max_concurrent_jobs": str(settings.max_concurrent_jobs),
         "fragment_concurrency": str(settings.fragment_concurrency),
+        "auto_retry_enabled": "true",
+        "auto_retry_max": "5",
         "default_output_path": default_path,
         "allowed_output_paths": json.dumps(allowed),
     }
@@ -46,6 +48,8 @@ def get_settings_dict(db: Session) -> dict:
     return {
         "max_concurrent_jobs": int(get_setting(db, "max_concurrent_jobs", str(settings.max_concurrent_jobs))),
         "fragment_concurrency": int(get_setting(db, "fragment_concurrency", str(settings.fragment_concurrency))),
+        "auto_retry_enabled": get_setting(db, "auto_retry_enabled", "true").lower() in ("true", "1", "yes"),
+        "auto_retry_max": max(0, min(20, int(get_setting(db, "auto_retry_max", "5")))),
         "default_output_path": get_setting(db, "default_output_path", settings.default_output_path),
         "allowed_output_paths": json.loads(allowed_raw),
         **cookies_status(),
@@ -63,6 +67,15 @@ def update_settings(db: Session, updates: dict) -> dict:
     if updates.get("fragment_concurrency") is not None:
         db.merge(Setting(key="fragment_concurrency", value=str(updates["fragment_concurrency"])))
         current["fragment_concurrency"] = updates["fragment_concurrency"]
+
+    if updates.get("auto_retry_enabled") is not None:
+        db.merge(Setting(key="auto_retry_enabled", value="true" if updates["auto_retry_enabled"] else "false"))
+        current["auto_retry_enabled"] = bool(updates["auto_retry_enabled"])
+
+    if updates.get("auto_retry_max") is not None:
+        value = max(0, min(20, int(updates["auto_retry_max"])))
+        db.merge(Setting(key="auto_retry_max", value=str(value)))
+        current["auto_retry_max"] = value
 
     if updates.get("default_output_path") is not None:
         path = updates["default_output_path"]
@@ -134,6 +147,7 @@ def rename_download_file(db: Session, download: Download, new_stem: str) -> Down
         DownloadStatus.QUEUED.value,
         DownloadStatus.WAITING.value,
         DownloadStatus.RETRYING.value,
+        DownloadStatus.RETRY_WAIT.value,
     ):
         raise ValueError("ダウンロード中・待機中は名前を変更できません")
     stem = sanitize_stem(new_stem)
@@ -217,16 +231,23 @@ def request_cancel(db: Session, download: Download) -> Download:
         DownloadStatus.WAITING.value,
         DownloadStatus.DOWNLOADING.value,
         DownloadStatus.MERGING.value,
+        DownloadStatus.RETRYING.value,
+        DownloadStatus.RETRY_WAIT.value,
     ):
         download.status = DownloadStatus.CANCEL_REQUESTED.value
+        download.next_retry_at = None
         db.commit()
         db.refresh(download)
     return download
 
 
 def retry_download(db: Session, download: Download) -> Download:
-    if download.status not in (DownloadStatus.FAILED.value, DownloadStatus.CANCELLED.value):
-        raise ValueError("Only failed or cancelled downloads can be retried")
+    if download.status not in (
+        DownloadStatus.FAILED.value,
+        DownloadStatus.CANCELLED.value,
+        DownloadStatus.RETRY_WAIT.value,
+    ):
+        raise ValueError("Only failed, cancelled or retry-waiting downloads can be retried")
     download.status = (
         DownloadStatus.WAITING.value
         if download.wait_for_live
@@ -241,6 +262,9 @@ def retry_download(db: Session, download: Download) -> Download:
     download.started_at = None
     download.completed_at = None
     download.retry_count += 1
+    # Manual retry starts a fresh auto-retry budget.
+    download.auto_retry_count = 0
+    download.next_retry_at = None
     db.commit()
     db.refresh(download)
     return download
@@ -273,8 +297,11 @@ def delete_download_file(db: Session, download: Download) -> None:
     if download.status in (
         DownloadStatus.DOWNLOADING.value,
         DownloadStatus.MERGING.value,
+        DownloadStatus.RETRY_WAIT.value,
+        DownloadStatus.RETRYING.value,
+        DownloadStatus.QUEUED.value,
     ):
-        raise ValueError("Cannot delete file while downloading")
+        raise ValueError("Cannot delete file while downloading or waiting to retry")
 
     candidates: list[Path] = []
     if download.filepath:

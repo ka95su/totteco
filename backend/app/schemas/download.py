@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class DownloadCreate(BaseModel):
@@ -46,11 +46,24 @@ class DownloadResponse(BaseModel):
     output_path: str
     error_message: str | None
     retry_count: int
+    auto_retry_count: int = 0
+    auto_retry_max: int = 5
+    next_retry_at: datetime | None = None
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+    @field_serializer("next_retry_at", "created_at", "started_at", "completed_at")
+    def _serialize_utc(self, value: datetime | None) -> str | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            from datetime import timezone
+
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
 
 
 class RenameRequest(BaseModel):
@@ -97,6 +110,8 @@ class PreviewResponse(BaseModel):
 class SettingsResponse(BaseModel):
     max_concurrent_jobs: int
     fragment_concurrency: int
+    auto_retry_enabled: bool = True
+    auto_retry_max: int = 5
     default_output_path: str
     allowed_output_paths: list[str]
     youtube_cookies_uploaded: bool = False
@@ -108,4 +123,6 @@ class SettingsResponse(BaseModel):
 class SettingsUpdate(BaseModel):
     max_concurrent_jobs: int | None = Field(default=None, ge=1, le=10)
     fragment_concurrency: int | None = Field(default=None, ge=1, le=16)
+    auto_retry_enabled: bool | None = None
+    auto_retry_max: int | None = Field(default=None, ge=0, le=20)
     default_output_path: str | None = None
